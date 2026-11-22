@@ -16,6 +16,11 @@
         .overview-table .overview-plain { white-space: nowrap; }
         .overview-table .overview-group-start { border-left-width: 1px; }
         .overview-table .overview-editing td { padding: 0.375rem; }
+        /* Місяць і кнопка збереження іконкою в один рядок: стовпець вузький. */
+        .overview-month { align-items: center; display: flex; gap: 0.375rem; }
+        .overview-save-button { align-items: center; display: inline-flex; padding: 0.25rem; }
+        .overview-save-button:hover { filter: brightness(1.1); }
+        .overview-save-button .material-symbols-outlined { font-size: 1.125rem; }
         .overview-table input.overview-input { min-width: 7.5rem; text-align: right; }
         /* Порожня комірка місяця, який не редагується: прочерк замість пустоти. */
         .overview-empty { opacity: 0.4; }
@@ -144,10 +149,12 @@
                         {% for row in rows %}
                             <tr id="month-{{ row.month.pk }}"{% if row.editable and can_change %} class="overview-editing"{% endif %}>
                                 <th scope="row" class="overview-sticky overview-plain bg-white border-b border-r border-base-200 font-semibold px-3 py-2 text-left dark:bg-base-900 dark:border-base-800">
-                                    <a href="{% url 'admin:budget_month_change' row.month.pk %}" class="text-primary-600 underline dark:text-primary-500" title="Повне редагування місяця">{{ row.month }}</a>
-                                    {% if row.editable and can_change %}
-                                        <button type="submit" form="month-form-{{ row.month.pk }}" class="bg-primary-600 block font-medium mt-2 px-3 py-1 rounded-default text-sm text-white">Зберегти</button>
-                                    {% endif %}
+                                    <div class="overview-month">
+                                        <a href="{% url 'admin:budget_month_change' row.month.pk %}" class="text-primary-600 underline dark:text-primary-500" title="Повне редагування місяця">{{ row.month }}</a>
+                                        {% if row.editable and can_change %}
+                                            <button type="submit" form="month-form-{{ row.month.pk }}" class="overview-save-button bg-primary-600 rounded-default text-white" title="Зберегти зміни місяця {{ row.month }}" aria-label="Зберегти зміни місяця {{ row.month }}"><span class="material-symbols-outlined">save</span></button>
+                                        {% endif %}
+                                    </div>
                                 </th>
                                 {% for cell in row.cells %}
                                     {% if cell.kind == "entries" %}
@@ -479,7 +486,7 @@
                         suggestDialog.querySelector("[data-suggest-intro]").textContent =
                             "Витрати OwnExpenses за " + data.label + ": " + fromCents(cents(data.total)) + ". " +
                             (isTotal ? "Обрано всі." : "Оберіть категорії, що належать до цього поля.") +
-                            " Сума підставиться в поле, а збереже її кнопка «Зберегти» рядка.";
+                            " Сума підставиться в поле, а збереже її кнопка збереження біля місяця.";
                         const previous = (used[month] || {})[current.field];
                         let selected = new Set();
                         if (previous) selected = new Set(previous.keys);

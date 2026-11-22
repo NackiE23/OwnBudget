@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
+from django.templatetags.static import static
 from django.urls import reverse_lazy
 from dotenv import load_dotenv
 
@@ -105,6 +106,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Іконки застосунку й фавікон.
+STATICFILES_DIRS = [BASE_DIR / "static"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -133,6 +136,11 @@ UNFOLD = {
     "SITE_TITLE": "OwnBudget",
     "SITE_HEADER": "OwnBudget",
     "SITE_SYMBOL": "account_balance_wallet",
+    # Сейф і монета з гривнею. Іконки застосунку (PWA) в static/pwa/, див. config/pwa.py.
+    "SITE_FAVICONS": [
+        {"rel": "icon", "type": "image/svg+xml", "href": lambda request: static("favicon.svg")},
+        {"rel": "icon", "type": "image/png", "sizes": "32x32", "href": lambda request: static("pwa/icon-32.png")},
+    ],
     "SHOW_HISTORY": True,
     "SIDEBAR": {
         "show_search": False,
