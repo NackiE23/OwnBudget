@@ -20,6 +20,14 @@
     </script>
 {% endblock %}
 
+{% block base %}
+    {{ block.super }}
+
+    {% if has_permission and is_nav_sidebar_enabled and not is_popup %}
+        {% include "admin/bottom_nav.html" %}
+    {% endif %}
+{% endblock %}
+
 {% block branding %}
     {% include "unfold/helpers/site_branding.html" %}
 {% endblock %}

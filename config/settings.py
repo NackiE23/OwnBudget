@@ -132,6 +132,14 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {"expenses-sync": "240/hour"},
 }
 
+def _months_active(request) -> bool:
+    """«Місяці» без «Огляду»: шлях огляду вкладений у шлях списку місяців."""
+    return request.path.startswith(str(reverse_lazy("admin:budget_month_changelist"))) and not request.path.startswith(
+        str(reverse_lazy("admin:budget_month_overview"))
+    )
+
+
+# Пункт із "mobile_title" показується в нижній панелі на телефоні (templates/admin/bottom_nav.html).
 UNFOLD = {
     "SITE_TITLE": "OwnBudget",
     "SITE_HEADER": "OwnBudget",
@@ -151,16 +159,20 @@ UNFOLD = {
                 "items": [
                     {
                         "title": "Місяці",
+                        "mobile_title": "Місяці",
                         "icon": "calendar_month",
                         "link": reverse_lazy("admin:budget_month_changelist"),
+                        "active": _months_active,
                     },
                     {
                         "title": "Огляд",
+                        "mobile_title": "Огляд",
                         "icon": "table_chart",
                         "link": reverse_lazy("admin:budget_month_overview"),
                     },
                     {
                         "title": "Записи накопичень",
+                        "mobile_title": "Накопичення",
                         "icon": "savings",
                         "link": reverse_lazy("admin:budget_savingsentry_changelist"),
                     },
@@ -171,6 +183,7 @@ UNFOLD = {
                 "items": [
                     {
                         "title": "Операції",
+                        "mobile_title": "Операції",
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:expenses_operation_changelist"),
                     },
