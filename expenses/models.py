@@ -2,7 +2,8 @@
 Дані, які надсилає застосунок OwnExpenses. Сервер лише приймає їх: записи
 створюються й змінюються синхронізацією, в адмінці вони тільки для перегляду.
 Бюджет (app budget) їх сам не змінює: огляд лише підказує з них суми, а
-вписує їх людина.
+вписує їх людина. Виняток: витрата із зірочкою дописує рядок у Notes свого
+місяця (expenses.sync).
 
 Кожен запис має UUID, згенерований на телефоні: за ним синхронізація
 впізнає запис при повторній відправці, тож дублів не буває.
@@ -83,6 +84,11 @@ class Operation(models.Model):
     amount_minor = models.BigIntegerField("сума, коп.")
     date = models.DateField("дата")
     description = models.CharField("опис", max_length=500, blank=True)
+    is_starred = models.BooleanField(
+        "визначна",
+        default=False,
+        help_text="Зірочка з телефона. Коли витрата вперше приходить із нею, у Notes її місяця додається рядок.",
+    )
     client_created_at = models.DateTimeField("створено на телефоні")
     client_updated_at = models.DateTimeField(
         "змінено на телефоні", help_text="Час останньої зміни або видалення: новіша версія перемагає."

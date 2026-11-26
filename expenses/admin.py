@@ -64,9 +64,9 @@ class TopCategoryFilter(admin.SimpleListFilter):
 
 @admin.register(Operation)
 class OperationAdmin(ReadOnlyAdmin):
-    list_display = ["date_display", "category_display", "description", "amount_display", "type"]
+    list_display = ["date_display", "category_display", "description", "amount_display", "type", "is_starred"]
     list_display_links = None
-    list_filter = [("date", RangeDateFilter), "type", TopCategoryFilter]
+    list_filter = [("date", RangeDateFilter), "type", "is_starred", TopCategoryFilter]
     list_filter_submit = True
     search_fields = ["description", "category__name", "category__parent__name"]
     list_per_page = 100

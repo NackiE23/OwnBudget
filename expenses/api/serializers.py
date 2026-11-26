@@ -25,6 +25,7 @@ class OperationSerializer(serializers.Serializer):
     category_id = serializers.UUIDField()
     date = serializers.DateField()
     description = serializers.CharField(max_length=500, allow_blank=True, allow_null=True, default="", trim_whitespace=True)
+    starred = serializers.BooleanField(default=False, help_text="Визначна витрата (зірочка).")
     created_at = serializers.IntegerField(min_value=0, help_text="Epoch, мілісекунди.")
     updated_at = serializers.IntegerField(min_value=0, help_text="Epoch, мілісекунди.")
 
