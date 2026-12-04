@@ -36,6 +36,8 @@
 
         .overview-result { font-size: 0.75rem; line-height: 1rem; margin-top: 0.25rem; opacity: 0.75; text-align: right; }
         .overview-result:empty { display: none; }
+        /* Формула під сумою закритого місяця: аванс + решта, лікарняні тощо. */
+        .overview-formula { font-size: 0.75rem; line-height: 1rem; margin-top: 0.125rem; opacity: 0.6; overflow-wrap: break-word; white-space: normal; }
         .overview-result.is-error { color: rgb(220, 38, 38); opacity: 1; }
 
         /* Позначки «Як Є»: золотий краще за план, зелений у межах, червоний гірше. */
@@ -52,6 +54,7 @@
         .overview-entry:hover { background-color: var(--overview-hover); }
         .overview-entry-amount { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
         .overview-entry-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .overview-entry-formula { font-size: 0.75rem; opacity: 0.6; overflow-wrap: anywhere; }
         .overview-entry-actions { display: flex; flex-shrink: 0; gap: 0.125rem; opacity: 0.35; transition: opacity 0.15s; }
         .overview-entry:hover .overview-entry-actions, .overview-entry:focus-within .overview-entry-actions { opacity: 1; }
         .overview-icon-button { align-items: center; border-radius: 0.25rem; display: inline-flex; padding: 0.125rem; }
@@ -160,7 +163,7 @@
                                     {% if cell.kind == "entries" %}
                                         <td class="overview-entries-cell border-b border-base-200 px-3 py-2 dark:border-base-800" data-entry-type="{{ cell.entry_type }}" data-label="{{ cell.label }} · {{ row.month }}"{% if row.editable and can_change %} data-url="{% url 'admin:budget_month_overview_entry' row.month.pk cell.field %}"{% endif %}>{% if row.editable and can_change %}{% include "admin/budget/month/overview_entries.html" with editable=True %}{% else %}{% include "admin/budget/month/overview_entries.html" with editable=False %}{% endif %}</td>
                                     {% else %}
-                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}<div class="overview-result"></div>{% elif cell.display %}{{ cell.display }}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
+                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}<div class="overview-result"></div>{% elif cell.display %}{{ cell.display }}{% if cell.formula %}<div class="overview-formula">{{ cell.formula }}</div>{% endif %}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
                                     {% endif %}
                                 {% endfor %}
                             </tr>

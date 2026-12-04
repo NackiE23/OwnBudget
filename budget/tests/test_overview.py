@@ -314,6 +314,14 @@ class OverviewViewTests(TestCase):
         self.assertGreaterEqual(closed_row.count('class="overview-empty"'), 5)
         self.assertNotIn("overview-empty", open_row)
 
+    def test_closed_month_shows_formula_under_amount(self):
+        self.closed.salary, self.closed.salary_expression = D("74098.00"), "=40000+34098"
+        self.closed.save()
+        content = self.client.get(reverse("admin:budget_month_overview") + "?year=all").content.decode()
+        start = content.index(f'id="month-{self.closed.pk}"')
+        closed_row = content[start : content.index("</tr>", start)]
+        self.assertIn('<div class="overview-formula">=40000 + 34098</div>', closed_row)
+
     def test_current_year_is_selected_by_default(self):
         this_year = timezone.localdate().year
         current = make_month(datetime.date(this_year, 1, 1))

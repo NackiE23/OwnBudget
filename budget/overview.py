@@ -10,6 +10,7 @@ OwnExpenses за цей місяць за категоріями, з яких м
 
 import datetime
 import json
+import re
 from collections.abc import Iterable, Mapping
 import dataclasses
 from dataclasses import dataclass, field
@@ -61,6 +62,11 @@ def limit_field(category_id: int) -> str:
     return f"limit-{category_id}"
 
 
+def formula_display(expression: str) -> str:
+    """Формула під сумою: пробіли навколо дій, щоб довга формула переносилась між доданками."""
+    return re.sub(r"(?<=[\d)])\s*([-+*/])\s*", r" \1 ", expression.strip())
+
+
 def shown(value: Decimal | None, expression: str = "") -> str:
     """Значення для історії: сума, а за нею формула, з якої вона вийшла."""
     if value is None:
@@ -93,6 +99,7 @@ class Entry:
     key: str  # pk запису; для нотаток номер рядка
     amount: str = ""
     text: str = ""
+    formula: str = ""  # вираз, з якого вийшла сума, щоб його було видно під сумою
     values: dict[str, str] = field(default_factory=dict)  # початкові значення форми редагування
 
     @property
@@ -112,6 +119,7 @@ class Cell:
     field: str = ""  # ім'я поля форми; порожнє означає, що комірка не редагується
     value: str = ""
     title: str = ""
+    formula: str = ""  # вираз суми; показується під сумою, коли комірка не редагується
     entry_type: str = ""  # income, savings або notes для комірок-списків
     label: str = ""
     # dataclasses.field: ім'я field у цьому класі зайняте полем форми.
@@ -175,6 +183,7 @@ class Overview:
                 field=SALARY,
                 value=month.salary_expression or amount_value(month.salary),
                 title=month.salary_expression,
+                formula=formula_display(month.salary_expression),
             )
         )
 
@@ -190,6 +199,7 @@ class Overview:
             cell = Cell(
                 display=money_display(total),
                 title="; ".join(text for line in own for text in (line.amount_expression, line.note) if text),
+                formula="; ".join(formula_display(line.amount_expression) for line in own if line.amount_expression),
             )
             if len(own) <= 1:
                 cell.field = line_field(line_type.pk)
@@ -214,6 +224,7 @@ class Overview:
                     field=actual_field(category.pk),
                     value=expression or amount_value(actual),
                     title=" · ".join(text for text in (expression, allocation.mark_label if allocation else "") if text),
+                    formula=formula_display(expression),
                     label=f"{category.name}: Як Є",
                     suggest=suggest,
                 )
@@ -260,6 +271,7 @@ def income_cell(line_type: LineType, lines: list[MonthLine]) -> Cell:
             key=str(line.pk),
             amount=money_display(line.amount),
             text=line.note,
+            formula=formula_display(line.amount_expression),
             values={"amount": line.amount_expression or amount_value(line.amount), "note": line.note},
         )
         for line in lines

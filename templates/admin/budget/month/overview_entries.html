@@ -4,6 +4,7 @@
         {% for entry in cell.entries %}
             <li class="overview-entry">
                 {% if entry.amount %}<span class="overview-entry-amount">{{ entry.amount }}</span>{% endif %}
+                {% if entry.formula %}<span class="overview-entry-formula">{{ entry.formula }}</span>{% endif %}
                 <span class="overview-entry-text">{{ entry.text }}</span>
                 {% if editable %}
                     <span class="overview-entry-actions">
