@@ -6,6 +6,7 @@ from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import models
 from django.db.models import Prefetch
 from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -90,6 +91,20 @@ class SavingsDestinationAdmin(ModelAdmin):
 MARK_LABELS = {"Золотий": "warning", "Зелений": "success", "Червоний": "danger"}
 
 
+class WholeNumberStepMixin:
+    """
+    Числові поля змінюються стрілками й коліщатком на 1, а не на 0.01, як Django ставить
+    для DecimalField з двома знаками. step="any", а не "1": тоді копійки (12.50) лишаються
+    допустимими й браузер не підсвічує їх як помилку.
+    """
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if isinstance(db_field, models.DecimalField) and formfield is not None:
+            formfield.widget.attrs["step"] = "any"
+        return formfield
+
+
 class ClosedMonthInlineMixin:
     """Інлайни закритого місяця лише для читання."""
 
@@ -106,7 +121,7 @@ class ClosedMonthInlineMixin:
         return self._editable(obj) and super().has_delete_permission(request, obj)
 
 
-class MonthAllocationInline(ClosedMonthInlineMixin, TabularInline):
+class MonthAllocationInline(WholeNumberStepMixin, ClosedMonthInlineMixin, TabularInline):
     model = MonthAllocation
     extra = 0
     fields = ["category", "percent", "limit_amount", "actual", "difference_display", "mark_display", "note"]
@@ -128,14 +143,14 @@ class MonthAllocationInline(ClosedMonthInlineMixin, TabularInline):
         return obj.mark_label
 
 
-class MonthLineInline(ClosedMonthInlineMixin, TabularInline):
+class MonthLineInline(WholeNumberStepMixin, ClosedMonthInlineMixin, TabularInline):
     model = MonthLine
     extra = 0
     fields = ["line_type", "amount", "note"]
     tab = True
 
 
-class SavingsEntryInline(ClosedMonthInlineMixin, TabularInline):
+class SavingsEntryInline(WholeNumberStepMixin, ClosedMonthInlineMixin, TabularInline):
     model = SavingsEntry
     extra = 0
     fields = ["amount", "currency", "destination", "note", "raw_text"]
@@ -158,7 +173,7 @@ class YearListFilter(admin.SimpleListFilter):
 
 STATUS_LABELS = {"Відкритий": "info", "Закритий": "success"}
 @admin.register(Month)
-class MonthAdmin(ModelAdmin):
+class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
     inlines = [MonthAllocationInline, MonthLineInline, SavingsEntryInline]
     list_display = [
         "period_display",
@@ -485,7 +500,7 @@ class SavingsEntryForm(forms.ModelForm):
 
 
 @admin.register(SavingsEntry)
-class SavingsEntryAdmin(ModelAdmin):
+class SavingsEntryAdmin(WholeNumberStepMixin, ModelAdmin):
     form = SavingsEntryForm
     list_display = ["month", "amount", "currency", "destination", "note", "raw_text"]
     list_filter = ["currency", "destination", ("month__period", admin.DateFieldListFilter)]

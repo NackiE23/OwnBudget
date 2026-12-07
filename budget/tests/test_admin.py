@@ -18,6 +18,16 @@ class AdminTests(TestCase):
         self.user = User.objects.create_superuser("owner", "owner@example.com", "a-long-test-password")
         self.client.force_login(self.user)
 
+    def test_month_form_steps_amounts_by_whole_numbers(self):
+        month = make_month(datetime.date(2025, 9, 1))
+        add_line(month, "Rent", "10000")
+        SavingsEntry.objects.create(month=month, amount=Decimal("113"), currency="USD")
+        content = self.client.get(reverse("admin:budget_month_change", args=[month.pk])).content.decode()
+
+        # Salary, Total expenses, відсотки, ліміти, «Як Є», суми рядків і накопичень.
+        self.assertNotIn('step="0.01"', content)
+        self.assertGreater(content.count('step="any"'), 10)
+
     def test_pages_render(self):
         month = make_month(SEP)
         add_line(month, "Rent", "10000")
