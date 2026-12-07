@@ -6,6 +6,7 @@
 додається, редагується й видаляється окремо, у вікні поверх таблиці.
 Біля «Як Є» і Total expenses відкритого місяця є підказка: витрати
 OwnExpenses за цей місяць за категоріями, з яких можна скласти суму.
+У «Знято з накопичень» є ще стовпець «Опис»: на що зняли гроші.
 """
 
 import datetime
@@ -62,6 +63,18 @@ def limit_field(category_id: int) -> str:
     return f"limit-{category_id}"
 
 
+def description_field(category_id: int) -> str:
+    return f"description-{category_id}"
+
+
+DESCRIPTION = "Опис"
+DESCRIPTION_MAX_LENGTH = 2000
+
+
+def limit_label(category: AllocationCategory) -> str:
+    return "Ціль" if category.kind == AllocationCategory.Kind.SAVINGS_POOL else "Межа"
+
+
 def formula_display(expression: str) -> str:
     """Формула під сумою: пробіли навколо дій, щоб довга формула переносилась між доданками."""
     return re.sub(r"(?<=[\d)])\s*([-+*/])\s*", r" \1 ", expression.strip())
@@ -93,6 +106,15 @@ class HeaderCell:
 
 
 @dataclass
+class SubHeader:
+    """Нижній рядок заголовків: стовпець усередині категорії."""
+
+    label: str
+    first: bool = False  # перший стовпець категорії: з лінією зліва
+    kind: str = "number"
+
+
+@dataclass
 class Entry:
     """Запис у комірці-списку: дохід, накопичення або нотатка."""
 
@@ -114,7 +136,7 @@ class Entry:
 @dataclass
 class Cell:
     display: str = ""
-    kind: str = "number"  # number, plain або entries
+    kind: str = "number"  # number, plain, text або entries
     mark: str = ""
     field: str = ""  # ім'я поля форми; порожнє означає, що комірка не редагується
     value: str = ""
@@ -148,16 +170,17 @@ class Overview:
         cells = [HeaderCell("Total expenses", rowspan=2), HeaderCell("Salary", rowspan=2)]
         cells += [HeaderCell(line_type.name, rowspan=2) for line_type in self.line_types]
         cells += [HeaderCell("Savings", rowspan=2), HeaderCell("Notes", rowspan=2)]
-        cells += [HeaderCell(category.name, colspan=2) for category in self.categories]
+        cells += [HeaderCell(category.name, colspan=3 if category.has_description else 2) for category in self.categories]
         cells += [HeaderCell("Нерозподілено", rowspan=2), HeaderCell("Статус", rowspan=2)]
         return cells
 
     @property
-    def header_bottom(self) -> list[str]:
+    def header_bottom(self) -> list[SubHeader]:
         labels = []
         for category in self.categories:
-            limit = "Ціль" if category.kind == AllocationCategory.Kind.SAVINGS_POOL else "Межа"
-            labels += ["Як Є", limit]
+            labels += [SubHeader("Як Є", first=True), SubHeader(limit_label(category))]
+            if category.has_description:
+                labels.append(SubHeader(DESCRIPTION, kind="text"))
         return labels
 
     @property
@@ -235,6 +258,17 @@ class Overview:
             else:
                 limit_cell.field = limit_field(category.pk)
             row.cells.append(limit_cell)
+            if category.has_description:
+                description = allocation.note if allocation else ""
+                row.cells.append(
+                    Cell(
+                        display=description,
+                        kind="text",
+                        field=description_field(category.pk),
+                        value=description,
+                        label=f"{category.name}: {DESCRIPTION}",
+                    )
+                )
 
         row.cells.append(Cell(display=money_display(month.unallocated)))
         row.cells.append(Cell(display=month.get_status_display(), kind="plain"))
@@ -389,6 +423,11 @@ def save_month(month: Month, data: Mapping[str, str]) -> list[str]:
             values["actual"], values["actual_expression"] = amount(actual_name, f"{category.name}: Як Є")
         if limit_name in data and (allocation is None or allocation.percent is None):
             values["limit_amount"] = amount(limit_name, f"{category.name}: ліміт")[0]
+        description_name = description_field(category.pk)
+        if description_name in data and category.has_description:
+            values["note"] = description_text(data[description_name])
+            if len(values["note"]) > DESCRIPTION_MAX_LENGTH:
+                errors.append(f"{category.name}: опис довший за {DESCRIPTION_MAX_LENGTH} символів.")
         if values:
             allocation_values[category] = values
 
@@ -416,9 +455,12 @@ def save_month(month: Month, data: Mapping[str, str]) -> list[str]:
             old = (allocation.actual, allocation.actual_expression) if allocation else (None, "")
             record_change(f"{category.name}: Як Є", old, (values["actual"], values["actual_expression"]))
         if "limit_amount" in values:
-            limit = "Ціль" if category.kind == AllocationCategory.Kind.SAVINGS_POOL else "Межа"
             old = (allocation.limit_amount if allocation else None, "")
-            record_change(f"{category.name}: {limit}", old, (values["limit_amount"], ""))
+            record_change(f"{category.name}: {limit_label(category)}", old, (values["limit_amount"], ""))
+        if "note" in values:
+            old_note = allocation.note if allocation else ""
+            if old_note != values["note"]:
+                changes.append(f"{category.name}: {DESCRIPTION}: «{old_note or 'порожньо'}» → «{values['note'] or 'порожньо'}»")
         if allocation is None:
             if all(value in (None, "") for value in values.values()):
                 continue
@@ -432,6 +474,12 @@ def save_month(month: Month, data: Mapping[str, str]) -> list[str]:
 
     services.recalculate_with_following(month)
     return changes
+
+
+def description_text(text: str) -> str:
+    """Опис як його ввели, але без зайвих пробілів і порожніх рядків."""
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return "\n".join(line for line in lines if line)
 
 
 # --- записи в комірках-списках ----------------------------------------------

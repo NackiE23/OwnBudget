@@ -9,10 +9,20 @@ from django.utils import timezone
 
 from budget import calculations, services
 from budget.models import LineType, SavingsDestination, SavingsEntry
-from budget.overview import Overview, OverviewError, actual_field, change_entry, limit_field, line_field, save_month
+from budget.models import AllocationCategory
+from budget.overview import (
+    Overview,
+    OverviewError,
+    actual_field,
+    change_entry,
+    description_field,
+    limit_field,
+    line_field,
+    save_month,
+)
 from budget.expressions import ExpressionError, parse_amount
 from budget.parsing import entry_text, parse_income_line, parse_savings_line
-from budget.tests.factories import add_line, by_name, make_month
+from budget.tests.factories import add_line, by_name, category, make_month
 
 D = Decimal
 SEP = datetime.date(2025, 9, 1)
@@ -80,9 +90,15 @@ class ParsingTests(TestCase):
 class OverviewTableTests(TestCase):
     def test_grouped_headers(self):
         table = Overview([make_month(SEP)])
-        groups = [(h.label, h.colspan) for h in table.header_top if h.colspan == 2]
-        self.assertEqual(groups[0], ("Загальні Накопичення", 2))
-        self.assertEqual(table.header_bottom[:4], ["Як Є", "Ціль", "Як Є", "Межа"])
+        groups = {h.label: h.colspan for h in table.header_top if h.colspan > 1}
+        self.assertEqual(groups["Загальні Накопичення"], 2)
+        # «Знято з накопичень»: окрім суми й Межі ще й опис, на що зняли.
+        self.assertEqual(groups["Знято з накопичень"], 3)
+        labels = [h.label for h in table.header_bottom]
+        self.assertEqual(labels[:4], ["Як Є", "Ціль", "Як Є", "Межа"])
+        self.assertEqual(labels.count("Опис"), 1)
+        self.assertEqual(labels[-3:], ["Як Є", "Межа", "Опис"])
+        self.assertEqual(sum(h.colspan for h in table.header_top if h.colspan > 1), len(labels))
         # Total expenses одразу після Month, перед Salary.
         self.assertEqual([h.label for h in table.header_top[:2]], ["Total expenses", "Salary"])
         self.assertEqual([c.field for c in table.rows[0].cells[:2]], ["total_expenses", "salary"])
@@ -170,6 +186,40 @@ class SaveMonthTests(TestCase):
         self.month.allocations.filter(category=vacation).update(percent=None)
         save_month(self.month, {limit_field(vacation.pk): "7000"})
         self.assertEqual(self.month.allocations.get(category=vacation).limit_amount, D("7000.00"))
+
+    def test_withdrawal_description(self):
+        withdrawal = category(AllocationCategory.Kind.WITHDRAWAL)
+        changes = save_month(
+            self.month,
+            {
+                actual_field(withdrawal.pk): "14000",
+                limit_field(withdrawal.pk): "6000",
+                description_field(withdrawal.pk): "  ремонт   авто\r\n\r\n подарунок мамі ",
+            },
+        )
+        description = "ремонт авто\nподарунок мамі"
+        allocation = self.month.allocations.get(category=withdrawal)
+        self.assertEqual(
+            (allocation.actual, allocation.limit_amount, allocation.note), (D("14000.00"), D("6000.00"), description)
+        )
+        self.assertIn(f"Знято з накопичень: Опис: «порожньо» → «{description}»", changes)
+        cell = next(c for c in Overview([self.month]).row(self.month).cells if c.field == description_field(withdrawal.pk))
+        self.assertEqual((cell.kind, cell.value), ("text", description))
+        # Без змін нічого не пишеться в історію.
+        self.assertEqual(save_month(self.month, {description_field(withdrawal.pk): description}), [])
+
+    def test_description_only_for_withdrawal(self):
+        save_month(self.month, {description_field(self.food.pk): "не треба"})
+        self.assertEqual(self.month.allocations.get(category=self.food).note, "")
+        fields = {c.field for c in Overview([self.month]).row(self.month).cells}
+        self.assertNotIn(description_field(self.food.pk), fields)
+
+    def test_too_long_description_saves_nothing(self):
+        withdrawal = category(AllocationCategory.Kind.WITHDRAWAL)
+        with self.assertRaises(OverviewError):
+            save_month(self.month, {"salary": "1000", description_field(withdrawal.pk): "x" * 2001})
+        self.month.refresh_from_db()
+        self.assertEqual(self.month.salary, D("50000.00"))
 
     def test_income_is_not_saved_as_row_field(self):
         incomes = LineType.objects.get(name="Additional incomes")

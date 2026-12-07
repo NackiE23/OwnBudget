@@ -22,6 +22,12 @@
         .overview-save-button:hover { filter: brightness(1.1); }
         .overview-save-button .material-symbols-outlined { font-size: 1.125rem; }
         .overview-table input.overview-input { min-width: 7.5rem; text-align: right; }
+        /* «Опис» у «Знято з накопичень»: текст із переносами рядків. */
+        .overview-table .overview-text { min-width: 16rem; max-width: 24rem; overflow-wrap: anywhere; white-space: pre-line; }
+        .overview-table textarea.overview-textarea { display: block; field-sizing: content; min-height: 2.5rem; resize: vertical; width: 100%; }
+        .overview-table tbody tr.is-hover-row .overview-textarea,
+        .overview-table tbody .is-hover-col .overview-textarea { background-color: transparent; }
+
         /* Порожня комірка місяця, який не редагується: прочерк замість пустоти. */
         .overview-empty { opacity: 0.4; }
 
@@ -143,8 +149,8 @@
                             {% endfor %}
                         </tr>
                         <tr>
-                            {% for label in header_bottom %}
-                                <th class="bg-base-50 border-b border-base-200 font-normal px-3 py-1 text-right whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% cycle 'overview-group-start' '' %}">{{ label }}</th>
+                            {% for header in header_bottom %}
+                                <th class="bg-base-50 border-b border-base-200 font-normal px-3 py-1 whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% if header.first %}overview-group-start{% endif %} {% if header.kind == 'text' %}text-left{% else %}text-right{% endif %}">{{ header.label }}</th>
                             {% endfor %}
                         </tr>
                     </thead>
@@ -163,7 +169,7 @@
                                     {% if cell.kind == "entries" %}
                                         <td class="overview-entries-cell border-b border-base-200 px-3 py-2 dark:border-base-800" data-entry-type="{{ cell.entry_type }}" data-label="{{ cell.label }} · {{ row.month }}"{% if row.editable and can_change %} data-url="{% url 'admin:budget_month_overview_entry' row.month.pk cell.field %}"{% endif %}>{% if row.editable and can_change %}{% include "admin/budget/month/overview_entries.html" with editable=True %}{% else %}{% include "admin/budget/month/overview_entries.html" with editable=False %}{% endif %}</td>
                                     {% else %}
-                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}<div class="overview-result"></div>{% elif cell.display %}{{ cell.display }}{% if cell.formula %}<div class="overview-formula">{{ cell.formula }}</div>{% endif %}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
+                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.kind == "text" %}<textarea name="{{ cell.field }}" rows="2" maxlength="2000" form="month-form-{{ row.month.pk }}" class="overview-textarea {{ input_classes }}" placeholder="на що зняли" aria-label="{{ cell.label }} · {{ row.month }}">{{ cell.value }}</textarea>{% elif cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}{% if cell.kind != "text" %}<div class="overview-result"></div>{% endif %}{% elif cell.display %}{{ cell.display }}{% if cell.formula %}<div class="overview-formula">{{ cell.formula }}</div>{% endif %}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
                                     {% endif %}
                                 {% endfor %}
                             </tr>

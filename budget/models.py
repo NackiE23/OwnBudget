@@ -266,6 +266,14 @@ class AllocationCategory(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    @property
+    def has_description(self) -> bool:
+        """
+        Чи потрібен опис до суми: лише для «Знято з накопичень». Решту витрат
+        описано в OwnExpenses, там вистачає суми.
+        """
+        return self.kind == self.Kind.WITHDRAWAL
+
 
 class MonthChildMixin(models.Model):
     """Дані, що належать місяцю: їх не можна змінювати, поки місяць закритий."""
@@ -308,7 +316,11 @@ class MonthAllocation(MonthChildMixin):
         blank=True,
         help_text="Вираз, з якого вийшла фактична сума, наприклад =374+7872+2984.",
     )
-    note = models.CharField("примітка", max_length=255, blank=True)
+    note = models.TextField(
+        "опис",
+        blank=True,
+        help_text="Для «Знято з накопичень»: на що зняли гроші. В огляді це стовпець «Опис».",
+    )
 
     class Meta:
         ordering = ["category__sort_order", "category__name"]

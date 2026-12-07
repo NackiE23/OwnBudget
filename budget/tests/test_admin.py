@@ -111,6 +111,7 @@ class AdminTests(TestCase):
         self.assertEqual(content.count("﻿"), 1)
         self.assertIn("09.25,50000.00", content)
         self.assertIn("113.00 USD моно", content)
+        self.assertIn("Знято з накопичень: Опис", content)
 
         response = self.client.get(reverse("admin:budget_savingsentry_export_all_csv"))
         self.assertIn("09.25,113.00,USD,моно", response.content.decode("utf-8"))

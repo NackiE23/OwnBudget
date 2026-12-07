@@ -57,6 +57,8 @@ class MonthTable:
         headers += ["Total expenses", "Savings", "Notes"]
         for category in self.categories:
             headers += [f"{category.name}: Як Є", f"{category.name}: Ціль/Межа"]
+            if category.has_description:
+                headers.append(f"{category.name}: Опис")
         headers += ["Нерозподілено", "Статус"]
         return headers
 
@@ -76,6 +78,8 @@ class MonthTable:
         for category in self.categories:
             allocation = allocations.get(category.pk)
             row += [allocation.actual, allocation.limit_amount] if allocation else [None, None]
+            if category.has_description:
+                row.append(allocation.note if allocation else "")
         row += [month.unallocated, month.get_status_display()]
         return row
 

@@ -16,7 +16,7 @@ from django.utils import timezone
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import action, display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
-from unfold.widgets import BASE_INPUT_CLASSES
+from unfold.widgets import BASE_INPUT_CLASSES, UnfoldAdminTextareaWidget
 
 from budget import exports, overview, services
 from budget.models import (
@@ -112,6 +112,12 @@ class MonthAllocationInline(ClosedMonthInlineMixin, TabularInline):
     fields = ["category", "percent", "limit_amount", "actual", "difference_display", "mark_display", "note"]
     readonly_fields = ["difference_display", "mark_display"]
     tab = True
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        # Опис у рядку таблиці: невисокий, розтягується за потреби.
+        if db_field.name == "note":
+            kwargs["widget"] = UnfoldAdminTextareaWidget(attrs={"rows": 2})
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
 
     @display(description="Залишок")
     def difference_display(self, obj: MonthAllocation) -> str:
