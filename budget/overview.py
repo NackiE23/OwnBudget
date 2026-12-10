@@ -149,6 +149,11 @@ class Cell:
     total: str = ""
     suggest: bool = False  # чи є витрати OwnExpenses, з яких підказати суму
 
+    @property
+    def section_title(self) -> str:
+        """Заголовок списку на сторінці місяця."""
+        return {"savings": "Накопичення", "notes": "Нотатки"}.get(self.entry_type, self.label)
+
 
 @dataclass
 class Row:
@@ -190,89 +195,398 @@ class Overview:
     def row(self, month: Month) -> Row:
         row = Row(month=month, editable=not month.is_closed)
         suggest = row.editable and month.period in self.suggest_periods
-        row.cells.append(
-            Cell(
-                display=money_display(month.total_expenses_effective),
-                field=TOTAL_EXPENSES,
-                value=amount_value(month.total_expenses),
-                title="" if month.total_expenses is not None else "Порожньо: показано суму рядків витрат.",
-                label="Total expenses",
-                suggest=suggest,
-            )
-        )
-        row.cells.append(
-            Cell(
-                display=money_display(month.salary),
-                field=SALARY,
-                value=month.salary_expression or amount_value(month.salary),
-                title=month.salary_expression,
-                formula=formula_display(month.salary_expression),
-            )
-        )
-
-        lines: dict[int, list[MonthLine]] = {}
-        for line in month.lines.all():
-            lines.setdefault(line.line_type_id, []).append(line)
+        row.cells.append(total_expenses_cell(month, suggest))
+        row.cells.append(salary_cell(month))
+        lines = lines_by_type(month)
         for line_type in self.line_types:
             own = lines.get(line_type.pk, [])
             if line_type.kind == LineType.Kind.INCOME:
                 row.cells.append(income_cell(line_type, own))
-                continue
-            total = sum((line.amount for line in own), Decimal("0")) if own else None
-            cell = Cell(
-                display=money_display(total),
-                title="; ".join(text for line in own for text in (line.amount_expression, line.note) if text),
-                formula="; ".join(formula_display(line.amount_expression) for line in own if line.amount_expression),
-            )
-            if len(own) <= 1:
-                cell.field = line_field(line_type.pk)
-                cell.value = (own[0].amount_expression or amount_value(own[0].amount)) if own else ""
             else:
-                cell.title = "Кілька рядків цього типу: редагуй на сторінці місяця."
-            row.cells.append(cell)
+                row.cells.append(expense_line_cell(line_type, own))
 
         row.cells.append(savings_cell(month))
         row.cells.append(notes_cell(month))
 
-        allocations = {a.category_id: a for a in month.allocations.all()}
+        allocations = allocations_by_category(month)
         for category in self.categories:
             allocation = allocations.get(category.pk)
-            actual = allocation.actual if allocation else None
-            limit = allocation.limit_amount if allocation else None
-            expression = allocation.actual_expression if allocation else ""
-            row.cells.append(
-                Cell(
-                    display=money_display(actual),
-                    mark=allocation.mark if allocation else "",
-                    field=actual_field(category.pk),
-                    value=expression or amount_value(actual),
-                    title=" · ".join(text for text in (expression, allocation.mark_label if allocation else "") if text),
-                    formula=formula_display(expression),
-                    label=f"{category.name}: Як Є",
-                    suggest=suggest,
-                )
-            )
-            limit_cell = Cell(display=money_display(limit), value=amount_value(limit))
-            if allocation and allocation.percent is not None:
-                limit_cell.title = f"{plain_number(allocation.percent)}%: рахується автоматично."
-            else:
-                limit_cell.field = limit_field(category.pk)
-            row.cells.append(limit_cell)
+            row.cells.append(actual_cell(category, allocation, suggest))
+            row.cells.append(limit_cell(category, allocation))
             if category.has_description:
-                description = allocation.note if allocation else ""
-                row.cells.append(
-                    Cell(
-                        display=description,
-                        kind="text",
-                        field=description_field(category.pk),
-                        value=description,
-                        label=f"{category.name}: {DESCRIPTION}",
-                    )
-                )
+                row.cells.append(description_cell(category, allocation))
 
         row.cells.append(Cell(display=money_display(month.unallocated)))
         row.cells.append(Cell(display=month.get_status_display(), kind="plain"))
         return row
+
+
+# --- комірки, спільні для таблиці й сторінки місяця ---------------------------
+
+
+def lines_by_type(month: Month) -> dict[int, list[MonthLine]]:
+    lines: dict[int, list[MonthLine]] = {}
+    for line in month.lines.all():
+        lines.setdefault(line.line_type_id, []).append(line)
+    return lines
+
+
+def allocations_by_category(month: Month) -> dict[int, MonthAllocation]:
+    return {a.category_id: a for a in month.allocations.all()}
+
+
+def total_expenses_cell(month: Month, suggest: bool) -> Cell:
+    return Cell(
+        display=money_display(month.total_expenses_effective),
+        field=TOTAL_EXPENSES,
+        value=amount_value(month.total_expenses),
+        title="" if month.total_expenses is not None else "Порожньо: показано суму рядків витрат.",
+        label="Total expenses",
+        suggest=suggest,
+    )
+
+
+def salary_cell(month: Month) -> Cell:
+    return Cell(
+        display=money_display(month.salary),
+        field=SALARY,
+        value=month.salary_expression or amount_value(month.salary),
+        title=month.salary_expression,
+        formula=formula_display(month.salary_expression),
+        label="Salary",
+    )
+
+
+def expense_line_cell(line_type: LineType, own: list[MonthLine]) -> Cell:
+    total = sum((line.amount for line in own), Decimal("0")) if own else None
+    cell = Cell(
+        display=money_display(total),
+        title="; ".join(text for line in own for text in (line.amount_expression, line.note) if text),
+        formula="; ".join(formula_display(line.amount_expression) for line in own if line.amount_expression),
+        label=line_type.name,
+    )
+    if len(own) <= 1:
+        cell.field = line_field(line_type.pk)
+        cell.value = (own[0].amount_expression or amount_value(own[0].amount)) if own else ""
+    else:
+        cell.title = "Кілька рядків цього типу: редагуй на сторінці місяця."
+    return cell
+
+
+def actual_cell(category: AllocationCategory, allocation: MonthAllocation | None, suggest: bool) -> Cell:
+    actual = allocation.actual if allocation else None
+    expression = allocation.actual_expression if allocation else ""
+    return Cell(
+        display=money_display(actual),
+        mark=allocation.mark if allocation else "",
+        field=actual_field(category.pk),
+        value=expression or amount_value(actual),
+        title=" · ".join(text for text in (expression, allocation.mark_label if allocation else "") if text),
+        formula=formula_display(expression),
+        label=f"{category.name}: Як Є",
+        suggest=suggest,
+    )
+
+
+def limit_cell(category: AllocationCategory, allocation: MonthAllocation | None) -> Cell:
+    limit = allocation.limit_amount if allocation else None
+    cell = Cell(display=money_display(limit), value=amount_value(limit), label=f"{category.name}: {limit_label(category)}")
+    if allocation and allocation.percent is not None:
+        cell.title = f"{plain_number(allocation.percent)}%: рахується автоматично."
+    else:
+        cell.field = limit_field(category.pk)
+    return cell
+
+
+def description_cell(category: AllocationCategory, allocation: MonthAllocation | None) -> Cell:
+    description = allocation.note if allocation else ""
+    return Cell(
+        display=description,
+        kind="text",
+        field=description_field(category.pk),
+        value=description,
+        label=f"{category.name}: {DESCRIPTION}",
+    )
+
+
+# --- сторінка одного місяця ----------------------------------------------------
+# Огляд у вигляді банківського застосунку: один місяць, підсумок угорі, категорії
+# з прогресом «Як Є / Межа», списки доходів, накопичень і нотаток. Кожна сума
+# редагується окремо у вікні (на телефоні шторка знизу) і зберігається одразу.
+
+MONTH_NAMES = (
+    "Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень",
+    "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень",
+)  # fmt: skip
+UAH_SIGN = "₴"
+
+
+def month_name(month: Month) -> str:
+    return MONTH_NAMES[month.period.month - 1]
+
+
+def month_title(month: Month) -> str:
+    return f"{month_name(month)} {month.period.year}"
+
+
+def money_short(value: Decimal | None) -> str:
+    """Сума для карток: без копійок, якщо їх немає (12 500), інакше 12 500.50."""
+    text = money_display(value)
+    return text.removesuffix(".00")
+
+
+def category_progress(actual: Decimal | None, limit: Decimal | None) -> int | None:
+    """Скільки відсотків межі вже є (0–100) для смужки; None, якщо порівнювати нема з чим."""
+    if actual is None or limit is None:
+        return None
+    if limit <= 0:
+        return 100 if actual > 0 else 0
+    return max(0, min(100, int(actual * 100 / limit)))
+
+
+def category_delta(category: AllocationCategory, actual: Decimal | None, limit: Decimal | None) -> str:
+    """Підпис під смужкою: скільки лишилось або на скільки вийшли за межу чи ціль."""
+    if actual is None or limit is None:
+        return ""
+    difference = calculations.money(actual - limit)
+    if category.kind == AllocationCategory.Kind.SAVINGS_POOL:
+        if difference > 0:
+            return f"більше цілі на {money_short(difference)}"
+        return "ціль досягнуто" if difference == 0 else f"до цілі {money_short(-difference)}"
+    if difference > 0:
+        return f"перевищено на {money_short(difference)}"
+    return "рівно по межі" if difference == 0 else f"лишилось {money_short(-difference)}"
+
+
+def edit_field(cell: Cell, label: str, **extra) -> dict:
+    """Поле вікна редагування: ім'я поля форми, підпис, початкове значення."""
+    return {"name": cell.field, "label": label, "value": cell.value, "kind": "amount", **extra}
+
+
+def edit_json(title: str, fields: list[dict]) -> str:
+    return json.dumps({"title": title, "fields": fields}, ensure_ascii=False)
+
+
+@dataclass
+class CategoryCard:
+    category: AllocationCategory
+    actual: Cell
+    limit: Cell
+    description: Cell | None
+    progress: int | None
+    delta: str
+    actual_short: str = ""
+    limit_short: str = ""
+    edit: str = ""  # JSON для вікна редагування; порожнє, якщо місяць не редагується
+
+    @property
+    def name(self) -> str:
+        return self.category.name
+
+    @property
+    def mark(self) -> str:
+        return self.actual.mark
+
+    @property
+    def limit_label(self) -> str:
+        return limit_label(self.category)
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.actual.display
+
+
+@dataclass
+class Metric:
+    """Одна сума сторінки місяця (Salary, Total expenses, рядок витрат)."""
+
+    label: str
+    cell: Cell
+    short: str  # сума для показу, без зайвих копійок
+    hint: str = ""
+    edit: str = ""
+
+
+@dataclass
+class MonthPanel:
+    month: Month
+    editable: bool
+    salary: Metric
+    total_expenses: Metric
+    unallocated: str
+    savings_total: str
+    expense_lines: list[Metric]
+    categories: list[CategoryCard]
+    incomes: list[Cell]
+    savings: Cell
+    notes: Cell
+    warnings: list[str]
+
+    @property
+    def title(self) -> str:
+        return month_title(self.month)
+
+    @property
+    def entry_lists(self) -> list[Cell]:
+        return [*self.incomes, self.savings, self.notes]
+
+
+def savings_total(month: Month) -> str:
+    """Накопичено за місяць, окремо за валютами: «8 000 ₴ · $300»."""
+    totals: dict[str, Decimal] = {}
+    for entry in month.savings_entries.all():
+        if entry.amount is not None:
+            totals[entry.currency] = totals.get(entry.currency, Decimal("0")) + entry.amount
+    parts = []
+    for currency in Currency.values:
+        if currency not in totals:
+            continue
+        amount = money_short(totals[currency])
+        if currency == Currency.UAH:
+            parts.append(f"{amount} {UAH_SIGN}")
+        else:
+            parts.append(f"{PREFIX_SYMBOLS.get(currency, '')}{amount}{SUFFIX_SYMBOLS.get(currency, '')}")
+    return " · ".join(parts)
+
+
+def month_panel(month: Month, *, editable: bool, suggest: bool = False) -> MonthPanel:
+    """
+    Сторінка одного місяця. month має бути з prefetch, як у months_queryset.
+    editable: місяць відкритий і користувач може його змінювати.
+    """
+    editable = editable and not month.is_closed
+    suggest = editable and suggest
+    title = month_title(month)
+    line_types, categories = table_columns([month])
+
+    salary = Metric("Salary", salary_cell(month), money_short(month.salary))
+    total = total_expenses_cell(month, suggest)
+    total_expenses = Metric(
+        "Total expenses",
+        total,
+        money_short(month.total_expenses_effective),
+        hint="сума рядків витрат" if month.total_expenses is None else "",
+    )
+    mismatch = month.total_expenses_mismatch
+    if mismatch:
+        total_expenses.hint = f"відрізняється від рядків на {money_short(mismatch)}"
+
+    lines = lines_by_type(month)
+    expense_lines, incomes = [], []
+    for line_type in line_types:
+        own = lines.get(line_type.pk, [])
+        if line_type.kind == LineType.Kind.INCOME:
+            incomes.append(income_cell(line_type, own))
+        else:
+            cell = expense_line_cell(line_type, own)
+            total_value = sum((line.amount for line in own), Decimal("0")) if own else None
+            expense_lines.append(Metric(line_type.name, cell, money_short(total_value), hint="" if cell.field else cell.title))
+
+    allocations = allocations_by_category(month)
+    cards = []
+    for category in categories:
+        allocation = allocations.get(category.pk)
+        actual = actual_cell(category, allocation, suggest)
+        limit = limit_cell(category, allocation)
+        description = description_cell(category, allocation) if category.has_description else None
+        actual_value = allocation.actual if allocation else None
+        limit_value = allocation.limit_amount if allocation else None
+        cards.append(
+            CategoryCard(
+                category=category,
+                actual=actual,
+                limit=limit,
+                description=description,
+                progress=category_progress(actual_value, limit_value),
+                delta=category_delta(category, actual_value, limit_value),
+                actual_short=money_short(actual_value),
+                limit_short=money_short(limit_value),
+            )
+        )
+
+    panel = MonthPanel(
+        month=month,
+        editable=editable,
+        salary=salary,
+        total_expenses=total_expenses,
+        unallocated=money_short(month.unallocated),
+        savings_total=savings_total(month),
+        expense_lines=expense_lines,
+        categories=cards,
+        incomes=incomes,
+        savings=savings_cell(month),
+        notes=notes_cell(month),
+        warnings=[month.percent_warning] if month.percent_warning else [],
+    )
+    if editable:
+        add_edits(panel, title)
+    return panel
+
+
+def add_edits(panel: MonthPanel, title: str) -> None:
+    """Дані вікон редагування для всього, що можна змінити на сторінці місяця."""
+    panel.salary.edit = edit_json(f"Salary · {title}", [edit_field(panel.salary.cell, "Salary")])
+    total = panel.total_expenses.cell
+    panel.total_expenses.edit = edit_json(
+        f"Total expenses · {title}",
+        [
+            edit_field(
+                total,
+                "Total expenses",
+                suggest=total.suggest,
+                suggest_label=total.label,
+                hint="Порожнє поле означає суму рядків витрат.",
+            )
+        ],
+    )
+    for metric in panel.expense_lines:
+        if metric.cell.field:
+            metric.edit = edit_json(f"{metric.label} · {title}", [edit_field(metric.cell, metric.label)])
+    for card in panel.categories:
+        fields = [edit_field(card.actual, "Як Є", suggest=card.actual.suggest, suggest_label=card.actual.label)]
+        if card.limit.field:
+            fields.append(edit_field(card.limit, card.limit_label))
+        else:
+            limit = money_short(Decimal(card.limit.value)) if card.limit.value else "—"
+            fields.append({"kind": "note", "label": card.limit_label, "value": f"{limit} · {card.limit.title}"})
+        if card.description is not None:
+            fields.append(
+                edit_field(
+                    card.description,
+                    "На що зняли",
+                    kind="text",
+                    maxlength=DESCRIPTION_MAX_LENGTH,
+                )
+            )
+        card.edit = edit_json(f"{card.name} · {title}", fields)
+
+
+@dataclass
+class MonthListItem:
+    month: Month
+    salary: str
+    marks: list[str]
+    selected: bool
+
+    @property
+    def name(self) -> str:
+        return month_name(self.month)
+
+
+def month_list(months: Iterable[Month], selected: Month | None) -> list[MonthListItem]:
+    """Ліва колонка сторінки: місяці з Salary і кольорами категорій."""
+    items = []
+    for month in months:
+        marks = [a.mark for a in month.allocations.all() if a.mark]
+        items.append(
+            MonthListItem(
+                month=month,
+                salary=money_short(month.salary),
+                marks=marks,
+                selected=selected is not None and month.pk == selected.pk,
+            )
+        )
+    return items
 
 
 def expense_suggestions(months: Iterable[Month], breakdowns: Mapping[datetime.date, object]) -> dict[str, dict]:

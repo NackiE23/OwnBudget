@@ -101,7 +101,7 @@ class OverviewSuggestionTests(AnalyticsFixture):
         self.operation(self.cafe, 12550, datetime.date(2025, 11, 14))
         self.operation(self.transport, 5000, datetime.date(2025, 12, 2))
 
-        response = self.client.get(reverse("admin:budget_month_overview") + "?year=2025")
+        response = self.client.get(reverse("admin:budget_month_overview_table") + "?year=2025")
         data = response.context["expense_suggestions"]
         # Закритий місяць не редагується, тож і підказок для нього немає.
         self.assertEqual(set(data), {str(open_month.pk)})
@@ -112,9 +112,18 @@ class OverviewSuggestionTests(AnalyticsFixture):
         self.assertContains(response, f'data-suggest="{open_month.pk}" data-suggest-field="total_expenses"')
         self.assertNotContains(response, f'data-suggest="{closed.pk}"')
 
+    def test_month_page_gets_suggestions_for_open_month(self):
+        open_month = make_month(NOV)
+        self.operation(self.cafe, 12550, datetime.date(2025, 11, 14))
+        response = self.client.get(reverse("admin:budget_month_overview") + f"?month={open_month.pk}")
+        self.assertEqual(set(response.context["expense_suggestions"]), {str(open_month.pk)})
+        total = json.loads(response.context["panel"].total_expenses.edit)["fields"][0]
+        self.assertTrue(total["suggest"])
+        self.assertContains(response, 'id="suggest-dialog"')
+
     def test_no_suggestions_without_operations(self):
         make_month(NOV)
-        response = self.client.get(reverse("admin:budget_month_overview") + "?year=2025")
+        response = self.client.get(reverse("admin:budget_month_overview_table") + "?year=2025")
         self.assertEqual(response.context["expense_suggestions"], {})
         self.assertNotContains(response, 'id="suggest-dialog"')
         self.assertNotContains(response, "data-suggest=")

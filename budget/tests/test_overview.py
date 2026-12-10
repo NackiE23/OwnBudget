@@ -1,4 +1,5 @@
 import datetime
+import json
 from decimal import Decimal
 
 from django.contrib.admin.models import LogEntry
@@ -14,12 +15,16 @@ from budget.overview import (
     Overview,
     OverviewError,
     actual_field,
+    category_delta,
+    category_progress,
     change_entry,
     description_field,
     limit_field,
     line_field,
+    month_panel,
     save_month,
 )
+from budget.exports import months_queryset
 from budget.expressions import ExpressionError, parse_amount
 from budget.parsing import entry_text, parse_income_line, parse_savings_line
 from budget.tests.factories import add_line, by_name, category, make_month
@@ -348,14 +353,14 @@ class OverviewViewTests(TestCase):
         self.open = make_month(OCT)
 
     def test_page_shows_inputs_only_for_open_month(self):
-        response = self.client.get(reverse("admin:budget_month_overview") + "?year=all")
+        response = self.client.get(reverse("admin:budget_month_overview_table") + "?year=all")
         self.assertContains(response, 'id="month-form-%d"' % self.open.pk)
         self.assertNotContains(response, 'id="month-form-%d"' % self.closed.pk)
         self.assertContains(response, reverse("admin:budget_month_change", args=[self.closed.pk]))
         self.assertContains(response, 'colspan="2"')
 
     def test_empty_cells_of_closed_month_show_dash(self):
-        content = self.client.get(reverse("admin:budget_month_overview") + "?year=all").content.decode()
+        content = self.client.get(reverse("admin:budget_month_overview_table") + "?year=all").content.decode()
         start = content.index(f'id="month-{self.open.pk}"')
         open_row = content[start : content.index("</tr>", start)]
         start = content.index(f'id="month-{self.closed.pk}"')
@@ -367,7 +372,7 @@ class OverviewViewTests(TestCase):
     def test_closed_month_shows_formula_under_amount(self):
         self.closed.salary, self.closed.salary_expression = D("74098.00"), "=40000+34098"
         self.closed.save()
-        content = self.client.get(reverse("admin:budget_month_overview") + "?year=all").content.decode()
+        content = self.client.get(reverse("admin:budget_month_overview_table") + "?year=all").content.decode()
         start = content.index(f'id="month-{self.closed.pk}"')
         closed_row = content[start : content.index("</tr>", start)]
         self.assertIn('<div class="overview-formula">=40000 + 34098</div>', closed_row)
@@ -375,11 +380,11 @@ class OverviewViewTests(TestCase):
     def test_current_year_is_selected_by_default(self):
         this_year = timezone.localdate().year
         current = make_month(datetime.date(this_year, 1, 1))
-        response = self.client.get(reverse("admin:budget_month_overview"))
+        response = self.client.get(reverse("admin:budget_month_overview_table"))
         self.assertEqual(response.context["selected_year"], str(this_year))
         self.assertEqual([row.month for row in response.context["table"].rows], [current])
 
-        response = self.client.get(reverse("admin:budget_month_overview") + "?year=all")
+        response = self.client.get(reverse("admin:budget_month_overview_table") + "?year=all")
         self.assertEqual(response.context["selected_year"], "all")
         self.assertEqual(len(response.context["table"].months), 3)
 
@@ -387,7 +392,7 @@ class OverviewViewTests(TestCase):
         url = reverse("admin:budget_month_overview_save", args=[self.open.pk])
         response = self.client.post(url, {"salary": "60000", "year": "2025"})
         self.assertRedirects(
-            response, reverse("admin:budget_month_overview") + f"?year=2025#month-{self.open.pk}", fetch_redirect_response=False
+            response, reverse("admin:budget_month_overview_table") + f"?year=2025#month-{self.open.pk}", fetch_redirect_response=False
         )
         self.open.refresh_from_db()
         self.assertEqual(self.open.salary, D("60000.00"))
@@ -430,3 +435,114 @@ class OverviewViewTests(TestCase):
     def test_non_numeric_month_id_is_not_a_server_error(self):
         response = self.client.get(f"/{reverse('admin:budget_month_changelist').strip('/')}/overview/{self.open.pk}/change/")
         self.assertLess(response.status_code, 500)
+
+
+class MonthPanelTests(TestCase):
+    def test_progress_and_delta(self):
+        food = by_name("Їжа")
+        pool = category(AllocationCategory.Kind.SAVINGS_POOL)
+        self.assertEqual(category_progress(D("50"), D("200")), 25)
+        self.assertEqual(category_progress(D("300"), D("200")), 100)
+        self.assertIsNone(category_progress(None, D("200")))
+        self.assertEqual(category_delta(food, D("14980"), D("12000")), "перевищено на 2\xa0980")
+        self.assertEqual(category_delta(food, D("3120"), D("6000")), "лишилось 2\xa0880")
+        self.assertEqual(category_delta(pool, D("5000"), D("6000")), "до цілі 1\xa0000")
+        self.assertEqual(category_delta(pool, D("6000"), D("6000")), "ціль досягнуто")
+
+    def test_panel_of_open_month(self):
+        month = make_month(OCT)
+        add_line(month, "Rent", "10000")
+        SavingsEntry.objects.create(month=month, amount=D("113"), currency="USD")
+        SavingsEntry.objects.create(month=month, amount=D("5000"), currency="UAH")
+        month = months_queryset().get(pk=month.pk)
+        panel = month_panel(month, editable=True)
+        self.assertEqual(panel.title, "Жовтень 2025")
+        self.assertEqual(panel.salary.short, "50\xa0000")
+        self.assertEqual(panel.savings_total, "5\xa0000 ₴ · $113")
+        self.assertEqual([line.label for line in panel.expense_lines][:1], ["Rent"])
+        food = next(card for card in panel.categories if card.name == "Їжа")
+        spec = json.loads(food.edit)
+        self.assertEqual(spec["fields"][0]["name"], actual_field(food.category.pk))
+        # Межа з відсотка не редагується: у вікні лише підпис.
+        self.assertEqual(spec["fields"][1]["kind"], "note")
+        withdrawal = next(card for card in panel.categories if card.category.has_description)
+        self.assertEqual(json.loads(withdrawal.edit)["fields"][-1]["name"], description_field(withdrawal.category.pk))
+
+    def test_closed_month_panel_is_read_only(self):
+        month = make_month(SEP)
+        services.close_month(month)
+        panel = month_panel(months_queryset().get(pk=month.pk), editable=True)
+        self.assertFalse(panel.editable)
+        self.assertEqual(panel.salary.edit, "")
+        self.assertTrue(all(not card.edit for card in panel.categories))
+
+
+class MonthPageTests(TestCase):
+    def setUp(self):
+        user = User.objects.create_superuser("owner", "owner@example.com", "a-long-test-password")
+        self.client.force_login(user)
+        self.closed = make_month(SEP)
+        services.close_month(self.closed)
+        self.open = make_month(OCT)
+        self.url = reverse("admin:budget_month_overview")
+
+    def test_newest_open_month_by_default(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.context["panel"].month, self.open)
+        self.assertEqual(response.context["selected_year"], "2025")
+        self.assertEqual([item.month for item in response.context["month_list"]], [self.open, self.closed])
+        self.assertEqual(response.context["older"], self.closed)
+        self.assertIsNone(response.context["newer"])
+        self.assertContains(response, 'id="field-dialog"')
+
+    def test_current_month_by_default(self):
+        current = make_month(timezone.localdate().replace(day=1))
+        services.close_month(current)
+        response = self.client.get(self.url)
+        self.assertEqual(response.context["panel"].month, current)
+
+    def test_month_parameter(self):
+        response = self.client.get(self.url + f"?month={self.closed.pk}")
+        self.assertEqual(response.context["panel"].month, self.closed)
+        self.assertNotContains(response, "data-edit=")
+        self.assertNotContains(response, 'id="field-dialog"')
+        self.assertEqual(self.client.get(self.url + "?month=999999").status_code, 404)
+        self.assertEqual(self.client.get(self.url + "?month=abc").context["panel"].month, self.open)
+
+    def test_year_without_months(self):
+        response = self.client.get(self.url + "?year=2019")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context.get("panel"))
+        self.assertContains(response, "Місяців 2019 року ще немає.")
+
+    def test_field_endpoint_saves_only_sent_fields(self):
+        food = by_name("Їжа")
+        url = reverse("admin:budget_month_overview_field", args=[self.open.pk])
+        response = self.client.post(url, {actual_field(food.pk): "=100+200"})
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn('id="ob-panel"', payload["panel"])
+        self.assertIn("ob-month-item", payload["item"])
+        self.open.refresh_from_db()
+        self.assertEqual(self.open.salary, D("50000.00"))
+        allocation = self.open.allocations.get(category=food)
+        self.assertEqual((allocation.actual, allocation.actual_expression), (D("300.00"), "=100+200"))
+        self.assertTrue(LogEntry.objects.filter(object_id=str(self.open.pk), change_message__contains="Їжа: Як Є").exists())
+
+    def test_field_endpoint_errors(self):
+        url = reverse("admin:budget_month_overview_field", args=[self.open.pk])
+        response = self.client.post(url, {"salary": "=1+"})
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(response.json()["errors"][0].startswith("Salary:"))
+
+        closed_url = reverse("admin:budget_month_overview_field", args=[self.closed.pk])
+        response = self.client.post(closed_url, {"salary": "1"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("закритий", response.json()["errors"][0])
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_entry_endpoint_returns_panel(self):
+        url = reverse("admin:budget_month_overview_entry", args=[self.open.pk, "savings"])
+        response = self.client.post(url, {"action": "add", "amount": "100", "currency": "USD", "layout": "panel"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("$100", response.json()["panel"])

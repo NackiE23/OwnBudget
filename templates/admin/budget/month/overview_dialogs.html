@@ -1,0 +1,79 @@
+{% comment %}Вікна огляду: запис доходу, Savings чи Notes і підказка суми з OwnExpenses.{% endcomment %}
+{% if can_change %}
+    <dialog id="entry-dialog" class="overview-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark">
+        <form id="entry-form" novalidate>
+            {% csrf_token %}
+            <h2 class="font-semibold mb-4 text-base text-font-important-light dark:text-font-important-dark" data-dialog-title></h2>
+
+            <div data-step="form">
+                <div class="overview-field-row">
+                    <div class="overview-field" data-for="income savings">
+                        <label for="entry-amount">Сума</label>
+                        <input id="entry-amount" type="text" name="amount" inputmode="decimal" autocomplete="off" required class="{{ input_classes }}" data-formula placeholder="наприклад 3500 або 1048+5408">
+                        <div class="overview-result"></div>
+                    </div>
+                    <div class="overview-field overview-field-narrow" data-for="savings">
+                        <label for="entry-currency">Валюта</label>
+                        <select id="entry-currency" name="currency" class="{{ input_classes }}">
+                            {% for currency in currencies %}<option value="{{ currency }}">{{ currency }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="overview-field" data-for="savings">
+                    <label for="entry-destination">Призначення</label>
+                    <input id="entry-destination" type="text" name="destination" maxlength="100" autocomplete="off" list="entry-destinations" class="{{ input_classes }}" placeholder="моно, облігації, готівка…">
+                    <datalist id="entry-destinations">
+                        {% for name in destinations %}<option value="{{ name }}">{% endfor %}
+                    </datalist>
+                </div>
+                <div class="overview-field" data-for="income savings">
+                    <label for="entry-note">Примітка</label>
+                    <input id="entry-note" type="text" name="note" maxlength="255" autocomplete="off" class="{{ input_classes }}">
+                </div>
+                <div class="overview-field" data-for="notes">
+                    <label for="entry-text">Нотатка</label>
+                    <textarea id="entry-text" name="text" rows="3" required class="{{ input_classes }}" placeholder="наприклад -2000 лампа"></textarea>
+                </div>
+            </div>
+
+            <div data-step="confirm" hidden>
+                <p data-confirm-question></p>
+                <dl class="overview-compare">
+                    <dt data-compare-before-label>Було</dt><dd data-compare-before></dd>
+                    <dt data-compare-after-label>Стане</dt><dd data-compare-after></dd>
+                </dl>
+            </div>
+
+            <div class="overview-errors" role="alert" data-errors></div>
+
+            <div class="overview-buttons">
+                <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-dialog-cancel>Скасувати</button>
+                <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-dialog-back hidden>Назад</button>
+                <button type="submit" class="bg-primary-600 font-medium px-3 py-1.5 rounded-default text-white" data-dialog-submit></button>
+            </div>
+        </form>
+    </dialog>
+
+    {% if expense_suggestions %}
+        {{ expense_suggestions|json_script:"expense-suggestions" }}
+        <dialog id="suggest-dialog" class="overview-dialog overview-suggest-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark">
+            <form id="suggest-form" method="dialog" novalidate>
+                <h2 class="font-semibold mb-2 text-base text-font-important-light dark:text-font-important-dark" data-suggest-title></h2>
+                <p class="overview-suggest-intro" data-suggest-intro></p>
+                <div class="overview-suggest-tools">
+                    <button type="button" data-suggest-all>Обрати все</button>
+                    <button type="button" data-suggest-none>Зняти все</button>
+                </div>
+                <div class="overview-suggest-list" data-suggest-list></div>
+                <dl class="overview-suggest-summary">
+                    <dt>Обрано</dt><dd data-suggest-sum></dd>
+                    <dt>У поле</dt><dd data-suggest-formula></dd>
+                </dl>
+                <div class="overview-buttons">
+                    <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-suggest-cancel>Скасувати</button>
+                    <button type="submit" class="bg-primary-600 font-medium px-3 py-1.5 rounded-default text-white" data-suggest-insert>Вставити</button>
+                </div>
+            </form>
+        </dialog>
+    {% endif %}
+{% endif %}

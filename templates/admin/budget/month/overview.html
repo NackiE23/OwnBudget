@@ -1,714 +1,93 @@
 {% extends "admin/base_site.html" %}
+{% load static %}
+
+{% comment %}
+Огляд як у банківському застосунку: один місяць. На ПК зліва місяці року, справа
+панель місяця; на телефоні лише панель, місяці гортаються стрілками чи свайпом,
+а назва місяця відкриває список. Стара таблиця лишилась на «Таблиці року».
+{% endcomment %}
 
 {% block breadcrumbs %}{% endblock %}
 
 {% block extrastyle %}
     {{ block.super }}
-    <style>
-        /* Таблиця ширша за екран: скрол усередині блоку, Month і заголовки закріплені. */
-        .overview-scroll { overflow: auto; max-height: calc(100vh - 13rem); }
-        .overview-table { border-collapse: separate; border-spacing: 0; min-width: 100%; --overview-hover: rgba(15, 23, 42, 0.05); }
-        .dark .overview-table { --overview-hover: rgba(255, 255, 255, 0.06); }
-        .overview-table th, .overview-table td { vertical-align: top; }
-        .overview-table thead { position: sticky; top: 0; z-index: 2; }
-        .overview-table .overview-sticky { position: sticky; left: 0; z-index: 1; }
-        .overview-table .overview-number { text-align: right; white-space: nowrap; }
-        .overview-table .overview-plain { white-space: nowrap; }
-        .overview-table .overview-group-start { border-left-width: 1px; }
-        .overview-table .overview-editing td { padding: 0.375rem; }
-        /* Місяць і кнопка збереження іконкою в один рядок: стовпець вузький. */
-        .overview-month { align-items: center; display: flex; gap: 0.375rem; }
-        .overview-save-button { align-items: center; display: inline-flex; padding: 0.25rem; }
-        .overview-save-button:hover { filter: brightness(1.1); }
-        .overview-save-button .material-symbols-outlined { font-size: 1.125rem; }
-        .overview-table input.overview-input { min-width: 7.5rem; text-align: right; }
-        /* «Опис» у «Знято з накопичень»: текст із переносами рядків. */
-        .overview-table .overview-text { min-width: 16rem; max-width: 24rem; overflow-wrap: anywhere; white-space: pre-line; }
-        .overview-table textarea.overview-textarea { display: block; field-sizing: content; min-height: 2.5rem; resize: vertical; width: 100%; }
-        .overview-table tbody tr.is-hover-row .overview-textarea,
-        .overview-table tbody .is-hover-col .overview-textarea { background-color: transparent; }
-
-        /* Порожня комірка місяця, який не редагується: прочерк замість пустоти. */
-        .overview-empty { opacity: 0.4; }
-
-        /* Рядок і стовпець під курсором трохи темніші, на перетині ще темніше. */
-        .overview-table tbody tr.is-hover-row > *,
-        .overview-table tbody .is-hover-col { background-image: linear-gradient(var(--overview-hover), var(--overview-hover)); }
-        .overview-table tbody tr.is-hover-row > .is-hover-col {
-            background-image: linear-gradient(var(--overview-hover), var(--overview-hover)), linear-gradient(var(--overview-hover), var(--overview-hover));
-        }
-        .overview-table tbody tr.is-hover-row .overview-input,
-        .overview-table tbody .is-hover-col .overview-input { background-color: transparent; }
-
-        .overview-result { font-size: 0.75rem; line-height: 1rem; margin-top: 0.25rem; opacity: 0.75; text-align: right; }
-        .overview-result:empty { display: none; }
-        /* Формула під сумою закритого місяця: аванс + решта, лікарняні тощо. */
-        .overview-formula { font-size: 0.75rem; line-height: 1rem; margin-top: 0.125rem; opacity: 0.6; overflow-wrap: break-word; white-space: normal; }
-        .overview-result.is-error { color: rgb(220, 38, 38); opacity: 1; }
-
-        /* Позначки «Як Є»: золотий краще за план, зелений у межах, червоний гірше. */
-        .overview-mark-gold { background-color: rgba(234, 179, 8, 0.3); }
-        .overview-mark-green { background-color: rgba(34, 197, 94, 0.25); }
-        .overview-mark-red { background-color: rgba(239, 68, 68, 0.25); }
-        .overview-table td[class*="overview-mark-"] .overview-input { background-color: transparent; }
-
-        /* Комірки-списки: доходи, Savings, Notes. */
-        .overview-table .overview-entries-cell { min-width: 15rem; }
-        .overview-table .overview-entries-cell[data-entry-type="notes"] { min-width: 20rem; }
-        .overview-entries { display: flex; flex-direction: column; gap: 0.125rem; }
-        .overview-entry { align-items: baseline; border-radius: 0.25rem; display: flex; gap: 0.5rem; padding: 0.125rem 0.25rem; }
-        .overview-entry:hover { background-color: var(--overview-hover); }
-        .overview-entry-amount { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
-        .overview-entry-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-        .overview-entry-formula { font-size: 0.75rem; opacity: 0.6; overflow-wrap: anywhere; }
-        .overview-entry-actions { display: flex; flex-shrink: 0; gap: 0.125rem; opacity: 0.35; transition: opacity 0.15s; }
-        .overview-entry:hover .overview-entry-actions, .overview-entry:focus-within .overview-entry-actions { opacity: 1; }
-        .overview-icon-button { align-items: center; border-radius: 0.25rem; display: inline-flex; padding: 0.125rem; }
-        .overview-icon-button:hover { background-color: var(--overview-hover); }
-        .overview-icon-button[data-entry-action="delete"]:hover { color: rgb(220, 38, 38); }
-        .overview-icon-button .material-symbols-outlined { font-size: 1.125rem; }
-        .overview-entries-total { border-top-width: 1px; font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 0.25rem; padding: 0.25rem 0.25rem 0; }
-        .overview-entry-add { align-items: center; border-radius: 0.25rem; display: inline-flex; font-size: 0.875rem; gap: 0.25rem; margin-top: 0.25rem; opacity: 0.7; padding: 0.125rem 0.375rem 0.125rem 0.125rem; white-space: nowrap; }
-        .overview-entry-add:hover { background-color: var(--overview-hover); opacity: 1; }
-        .overview-entry-add .material-symbols-outlined { font-size: 1.125rem; }
-
-        /* Кнопка підказки з OwnExpenses біля «Як Є» і Total expenses. */
-        .overview-input-wrap { align-items: center; display: flex; gap: 0.125rem; }
-        .overview-input-wrap .overview-input { flex: 1; }
-        .overview-suggest-button { opacity: 0.45; }
-        .overview-suggest-button:hover, .overview-suggest-button:focus-visible { opacity: 1; }
-        .overview-suggest-button.is-used { opacity: 1; }
-
-        /* Вікно підказки: витрати OwnExpenses місяця за категоріями. */
-        .overview-dialog.overview-suggest-dialog { width: 34rem; }
-        .overview-suggest-intro { font-size: 0.875rem; margin-bottom: 0.75rem; opacity: 0.8; }
-        .overview-suggest-list { border-bottom-width: 1px; border-top-width: 1px; max-height: min(55vh, 28rem); overflow-y: auto; padding: 0.25rem 0; }
-        /* .overview-dialog у селекторі: інакше перебиває загальне правило для label у вікні. */
-        .overview-dialog .overview-suggest-item { align-items: center; border-radius: 0.25rem; cursor: pointer; display: flex; font-weight: 500; gap: 0.5rem; margin: 0; padding: 0.25rem 0.375rem; }
-        .overview-dialog .overview-suggest-item:hover { background-color: rgba(15, 23, 42, 0.05); }
-        .dark .overview-dialog .overview-suggest-item:hover { background-color: rgba(255, 255, 255, 0.06); }
-        .overview-dialog .overview-suggest-item.is-child { font-size: 0.875rem; font-weight: 400; padding-left: 2rem; }
-        .overview-suggest-dialog .overview-suggest-item input { flex-shrink: 0; width: auto; }
-        .overview-suggest-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-        .overview-suggest-used { border-radius: 9999px; font-size: 0.75rem; opacity: 0.75; padding: 0 0.375rem; white-space: nowrap; background-color: rgba(15, 23, 42, 0.07); }
-        .dark .overview-suggest-used { background-color: rgba(255, 255, 255, 0.1); }
-        .overview-suggest-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .overview-suggest-summary { display: grid; font-size: 0.875rem; gap: 0.25rem 0.75rem; grid-template-columns: auto 1fr; margin-top: 0.75rem; }
-        .overview-suggest-summary dt { opacity: 0.7; }
-        .overview-suggest-summary dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-        .overview-suggest-tools { display: flex; font-size: 0.875rem; gap: 0.75rem; margin-bottom: 0.5rem; }
-        .overview-suggest-tools button { text-decoration: underline; opacity: 0.8; }
-
-        /* Вікно запису. */
-        .overview-dialog { border-radius: 0.5rem; max-width: calc(100vw - 2rem); padding: 1.25rem; width: 28rem; }
-        .overview-dialog::backdrop { background-color: rgba(0, 0, 0, 0.45); }
-        .overview-dialog label { display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.25rem; }
-        .overview-dialog .overview-field { margin-bottom: 0.75rem; }
-        .overview-dialog .overview-field-row { display: flex; gap: 0.75rem; }
-        .overview-dialog .overview-field-row > .overview-field { flex: 1; min-width: 0; }
-        .overview-dialog .overview-field-row > .overview-field-narrow { flex: 0 0 7rem; }
-        .overview-dialog input, .overview-dialog select, .overview-dialog textarea { width: 100%; }
-        .overview-dialog [hidden] { display: none !important; }
-        .overview-dialog .overview-compare { display: grid; gap: 0.25rem 0.75rem; grid-template-columns: auto 1fr; margin-top: 0.75rem; }
-        .overview-dialog .overview-compare dt { opacity: 0.7; }
-        .overview-dialog .overview-compare dd { overflow-wrap: anywhere; }
-        .overview-dialog .overview-errors { color: rgb(220, 38, 38); font-size: 0.875rem; margin-bottom: 0.75rem; }
-        .overview-dialog .overview-errors:empty { display: none; }
-        .overview-dialog .overview-buttons { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem; }
-        .overview-dialog .overview-danger { background-color: rgb(220, 38, 38); }
-    </style>
+    <link rel="stylesheet" href="{% static 'budget/overview.css' %}">
 {% endblock %}
 
 {% block content %}
-    <div class="flex flex-wrap gap-2 items-center mb-4">
-        <a href="?year=all" class="border border-base-200 px-3 py-1 rounded-default {% if selected_year == 'all' %}bg-primary-600 text-white{% endif %}">Усі роки</a>
-        {% for year in years %}
-            <a href="?year={{ year }}" class="border border-base-200 px-3 py-1 rounded-default {% if selected_year == year|stringformat:'s' %}bg-primary-600 text-white{% endif %}">{{ year }}</a>
-        {% endfor %}
-        <a href="{% url 'admin:budget_month_export_all_csv' %}" class="border border-base-200 ml-auto px-3 py-1 rounded-default">Експорт у CSV</a>
+    <div class="ob-page" data-ob-page>
+        <aside class="ob-months" id="ob-months">
+            <div class="ob-years">
+                {% for year in years %}
+                    <a href="?year={{ year }}" class="ob-chip{% if selected_year == year|stringformat:'s' %} is-active{% endif %}">{{ year }}</a>
+                {% endfor %}
+            </div>
+            <nav class="ob-month-list" aria-label="Місяці {{ selected_year }}">
+                {% for item in month_list %}
+                    {% include "admin/budget/month/overview_month_item.html" %}
+                {% empty %}
+                    <p class="ob-empty">Місяців {{ selected_year }} року ще немає.</p>
+                {% endfor %}
+            </nav>
+            <div class="ob-months-links">
+                <a href="{% url 'admin:budget_month_overview_table' %}?year={{ selected_year }}"><span class="material-symbols-outlined" aria-hidden="true">table_chart</span>Таблиця року</a>
+                <a href="{% url 'admin:budget_month_export_all_csv' %}"><span class="material-symbols-outlined" aria-hidden="true">download</span>Експорт у CSV</a>
+            </div>
+        </aside>
+
+        <div class="ob-main">
+            {% if panel %}
+                <header class="ob-head">
+                    {% if older %}
+                        <a href="?month={{ older.pk }}" class="ob-arrow" data-ob-older title="{{ older }}" aria-label="Попередній місяць"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></a>
+                    {% else %}
+                        <span class="ob-arrow is-disabled" aria-hidden="true"><span class="material-symbols-outlined">chevron_left</span></span>
+                    {% endif %}
+                    <button type="button" class="ob-title" data-ob-months-toggle aria-expanded="false" aria-controls="ob-months">
+                        <span class="ob-title-name">{{ panel.title }}</span>
+                        <span class="ob-title-status">
+                            {% if panel.month.is_closed %}<span class="material-symbols-outlined" aria-hidden="true">lock</span>закритий{% else %}відкритий{% endif %}
+                            <span class="material-symbols-outlined ob-title-caret" aria-hidden="true">expand_more</span>
+                        </span>
+                    </button>
+                    {% if newer %}
+                        <a href="?month={{ newer.pk }}" class="ob-arrow" data-ob-newer title="{{ newer }}" aria-label="Наступний місяць"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></a>
+                    {% else %}
+                        <span class="ob-arrow is-disabled" aria-hidden="true"><span class="material-symbols-outlined">chevron_right</span></span>
+                    {% endif %}
+                    <a class="ob-head-link" href="{% url 'admin:budget_month_change' panel.month.pk %}" title="Повне редагування місяця"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span><span>Сторінка місяця</span></a>
+                </header>
+
+                {% include "admin/budget/month/overview_panel.html" %}
+            {% else %}
+                <div class="ob-empty-page">
+                    <p>Місяців ще немає.</p>
+                    {% if can_change %}<a href="{% url 'admin:budget_month_add' %}" class="ob-chip is-active">Створити місяць</a>{% endif %}
+                </div>
+            {% endif %}
+        </div>
     </div>
 
-    {% if table.months %}
-        {% with rows=table.rows header_bottom=table.header_bottom %}
-            {% for row in rows %}
-                {% if row.editable and can_change %}
-                    <form id="month-form-{{ row.month.pk }}" method="post" action="{% url 'admin:budget_month_overview_save' row.month.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="year" value="{{ selected_year }}">
-                    </form>
-                {% endif %}
-            {% endfor %}
+    <div id="ob-toasts" class="ob-toasts" aria-live="polite"></div>
 
-            <div class="overview-scroll bg-white border border-base-200 rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
-                <table class="overview-table">
-                    <thead class="text-font-important-light dark:text-font-important-dark">
-                        <tr>
-                            <th rowspan="2" class="overview-sticky bg-base-50 border-b border-r border-base-200 font-semibold px-3 py-2 text-left whitespace-nowrap dark:bg-base-800 dark:border-base-700">Month</th>
-                            {% for header in table.header_top %}
-                                <th rowspan="{{ header.rowspan }}" colspan="{{ header.colspan }}" class="bg-base-50 border-b border-base-200 font-semibold px-3 py-2 whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% if header.colspan > 1 %}overview-group-start text-center{% else %}text-left{% endif %}">{{ header.label }}</th>
-                            {% endfor %}
-                        </tr>
-                        <tr>
-                            {% for header in header_bottom %}
-                                <th class="bg-base-50 border-b border-base-200 font-normal px-3 py-1 whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% if header.first %}overview-group-start{% endif %} {% if header.kind == 'text' %}text-left{% else %}text-right{% endif %}">{{ header.label }}</th>
-                            {% endfor %}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for row in rows %}
-                            <tr id="month-{{ row.month.pk }}"{% if row.editable and can_change %} class="overview-editing"{% endif %}>
-                                <th scope="row" class="overview-sticky overview-plain bg-white border-b border-r border-base-200 font-semibold px-3 py-2 text-left dark:bg-base-900 dark:border-base-800">
-                                    <div class="overview-month">
-                                        <a href="{% url 'admin:budget_month_change' row.month.pk %}" class="text-primary-600 underline dark:text-primary-500" title="Повне редагування місяця">{{ row.month }}</a>
-                                        {% if row.editable and can_change %}
-                                            <button type="submit" form="month-form-{{ row.month.pk }}" class="overview-save-button bg-primary-600 rounded-default text-white" title="Зберегти зміни місяця {{ row.month }}" aria-label="Зберегти зміни місяця {{ row.month }}"><span class="material-symbols-outlined">save</span></button>
-                                        {% endif %}
-                                    </div>
-                                </th>
-                                {% for cell in row.cells %}
-                                    {% if cell.kind == "entries" %}
-                                        <td class="overview-entries-cell border-b border-base-200 px-3 py-2 dark:border-base-800" data-entry-type="{{ cell.entry_type }}" data-label="{{ cell.label }} · {{ row.month }}"{% if row.editable and can_change %} data-url="{% url 'admin:budget_month_overview_entry' row.month.pk cell.field %}"{% endif %}>{% if row.editable and can_change %}{% include "admin/budget/month/overview_entries.html" with editable=True %}{% else %}{% include "admin/budget/month/overview_entries.html" with editable=False %}{% endif %}</td>
-                                    {% else %}
-                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.kind == "text" %}<textarea name="{{ cell.field }}" rows="2" maxlength="2000" form="month-form-{{ row.month.pk }}" class="overview-textarea {{ input_classes }}" placeholder="на що зняли" aria-label="{{ cell.label }} · {{ row.month }}">{{ cell.value }}</textarea>{% elif cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}{% if cell.kind != "text" %}<div class="overview-result"></div>{% endif %}{% elif cell.display %}{{ cell.display }}{% if cell.formula %}<div class="overview-formula">{{ cell.formula }}</div>{% endif %}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
-                                    {% endif %}
-                                {% endfor %}
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        {% endwith %}
-
-        {% if can_change %}
-            <dialog id="entry-dialog" class="overview-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark">
-                <form id="entry-form" novalidate>
+    <div class="ob-dialogs">
+        {% if panel.editable %}
+            <dialog id="field-dialog" class="overview-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark" data-input-classes="{{ input_classes }}">
+                <form novalidate>
                     {% csrf_token %}
-                    <h2 class="font-semibold mb-4 text-base text-font-important-light dark:text-font-important-dark" data-dialog-title></h2>
-
-                    <div data-step="form">
-                        <div class="overview-field-row">
-                            <div class="overview-field" data-for="income savings">
-                                <label for="entry-amount">Сума</label>
-                                <input id="entry-amount" type="text" name="amount" inputmode="decimal" autocomplete="off" required class="{{ input_classes }}" data-formula placeholder="наприклад 3500 або 1048+5408">
-                                <div class="overview-result"></div>
-                            </div>
-                            <div class="overview-field overview-field-narrow" data-for="savings">
-                                <label for="entry-currency">Валюта</label>
-                                <select id="entry-currency" name="currency" class="{{ input_classes }}">
-                                    {% for currency in currencies %}<option value="{{ currency }}">{{ currency }}</option>{% endfor %}
-                                </select>
-                            </div>
-                        </div>
-                        <div class="overview-field" data-for="savings">
-                            <label for="entry-destination">Призначення</label>
-                            <input id="entry-destination" type="text" name="destination" maxlength="100" autocomplete="off" list="entry-destinations" class="{{ input_classes }}" placeholder="моно, облігації, готівка…">
-                            <datalist id="entry-destinations">
-                                {% for name in destinations %}<option value="{{ name }}">{% endfor %}
-                            </datalist>
-                        </div>
-                        <div class="overview-field" data-for="income savings">
-                            <label for="entry-note">Примітка</label>
-                            <input id="entry-note" type="text" name="note" maxlength="255" autocomplete="off" class="{{ input_classes }}">
-                        </div>
-                        <div class="overview-field" data-for="notes">
-                            <label for="entry-text">Нотатка</label>
-                            <textarea id="entry-text" name="text" rows="3" required class="{{ input_classes }}" placeholder="наприклад -2000 лампа"></textarea>
-                        </div>
-                    </div>
-
-                    <div data-step="confirm" hidden>
-                        <p data-confirm-question></p>
-                        <dl class="overview-compare">
-                            <dt data-compare-before-label>Було</dt><dd data-compare-before></dd>
-                            <dt data-compare-after-label>Стане</dt><dd data-compare-after></dd>
-                        </dl>
-                    </div>
-
-                    <div class="overview-errors" role="alert" data-errors></div>
-
+                    <div class="ob-sheet-handle" aria-hidden="true"></div>
+                    <h2 class="font-semibold mb-4 text-base text-font-important-light dark:text-font-important-dark" data-field-title></h2>
+                    <div data-field-list></div>
+                    <div class="overview-errors" role="alert" data-field-errors></div>
                     <div class="overview-buttons">
-                        <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-dialog-cancel>Скасувати</button>
-                        <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-dialog-back hidden>Назад</button>
-                        <button type="submit" class="bg-primary-600 font-medium px-3 py-1.5 rounded-default text-white" data-dialog-submit></button>
+                        <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-field-cancel>Скасувати</button>
+                        <button type="submit" class="bg-primary-600 font-medium px-3 py-1.5 rounded-default text-white" data-field-save>Зберегти</button>
                     </div>
                 </form>
             </dialog>
-
-            {% if expense_suggestions %}
-                {{ expense_suggestions|json_script:"expense-suggestions" }}
-                <dialog id="suggest-dialog" class="overview-dialog overview-suggest-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark">
-                    <form id="suggest-form" method="dialog" novalidate>
-                        <h2 class="font-semibold mb-2 text-base text-font-important-light dark:text-font-important-dark" data-suggest-title></h2>
-                        <p class="overview-suggest-intro" data-suggest-intro></p>
-                        <div class="overview-suggest-tools">
-                            <button type="button" data-suggest-all>Обрати все</button>
-                            <button type="button" data-suggest-none>Зняти все</button>
-                        </div>
-                        <div class="overview-suggest-list" data-suggest-list></div>
-                        <dl class="overview-suggest-summary">
-                            <dt>Обрано</dt><dd data-suggest-sum></dd>
-                            <dt>У поле</dt><dd data-suggest-formula></dd>
-                        </dl>
-                        <div class="overview-buttons">
-                            <button type="button" class="border border-base-200 px-3 py-1.5 rounded-default dark:border-base-700" data-suggest-cancel>Скасувати</button>
-                            <button type="submit" class="bg-primary-600 font-medium px-3 py-1.5 rounded-default text-white" data-suggest-insert>Вставити</button>
-                        </div>
-                    </form>
-                </dialog>
-            {% endif %}
         {% endif %}
+        {% include "admin/budget/month/overview_dialogs.html" %}
+    </div>
 
-        <script>
-            (function () {
-                // Той самий набір, що й на сервері: числа, + - * /, дужки. Без eval.
-                function evaluate(text) {
-                    const source = text.trim().replace(/^=/, "").replace(/[\s ]/g, "").replace(/,/g, ".");
-                    let position = 0;
-                    function number() {
-                        const match = /^\d+(\.\d+)?/.exec(source.slice(position));
-                        if (!match) throw new Error();
-                        position += match[0].length;
-                        return parseFloat(match[0]);
-                    }
-                    function factor() {
-                        if (source[position] === "-") { position++; return -factor(); }
-                        if (source[position] === "(") {
-                            position++;
-                            const value = sum();
-                            if (source[position] !== ")") throw new Error();
-                            position++;
-                            return value;
-                        }
-                        return number();
-                    }
-                    function product() {
-                        let value = factor();
-                        while (source[position] === "*" || source[position] === "/") {
-                            const operator = source[position++];
-                            const right = factor();
-                            value = operator === "*" ? value * right : value / right;
-                        }
-                        return value;
-                    }
-                    function sum() {
-                        let value = product();
-                        while (source[position] === "+" || source[position] === "-") {
-                            const operator = source[position++];
-                            const right = product();
-                            value = operator === "+" ? value + right : value - right;
-                        }
-                        return value;
-                    }
-                    const value = sum();
-                    if (position !== source.length || !isFinite(value)) throw new Error();
-                    return value;
-                }
-
-                function money(value) {
-                    const [whole, cents] = value.toFixed(2).split(".");
-                    return whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ") + "." + cents;
-                }
-
-                // Під полем: у комірці таблиці або в полі вікна запису.
-                function resultOf(input) {
-                    return input.closest("td, .overview-field").querySelector(".overview-result");
-                }
-
-                function showResult(input) {
-                    const result = resultOf(input);
-                    const text = input.value.trim();
-                    const isFormula = /[-+*/()]/.test(text.replace(/^[-=]/, ""));
-                    result.classList.remove("is-error");
-                    if (!isFormula) {
-                        result.textContent = "";
-                        return;
-                    }
-                    try {
-                        result.textContent = "= " + money(evaluate(text));
-                    } catch (error) {
-                        result.textContent = "помилка у формулі";
-                        result.classList.add("is-error");
-                    }
-                }
-
-                document.querySelectorAll("input[data-formula]").forEach((input) => {
-                    showResult(input);
-                    input.addEventListener("input", () => showResult(input));
-                });
-
-                // Підсвітка рядка й стовпця під курсором: межі комірок у таблиці ледь видно.
-                const table = document.querySelector(".overview-table");
-                if (table) {
-                    const body = table.tBodies[0];
-                    let hovered = null;
-                    function clearHover() {
-                        if (!hovered) return;
-                        hovered.parentElement.classList.remove("is-hover-row");
-                        body.querySelectorAll(".is-hover-col").forEach((cell) => cell.classList.remove("is-hover-col"));
-                        hovered = null;
-                    }
-                    body.addEventListener("mouseover", (event) => {
-                        const cell = event.target.closest("td, th");
-                        if (!cell || cell === hovered || !body.contains(cell)) return;
-                        clearHover();
-                        hovered = cell;
-                        cell.parentElement.classList.add("is-hover-row");
-                        if (cell.tagName === "TD") {
-                            for (const row of body.rows) row.cells[cell.cellIndex]?.classList.add("is-hover-col");
-                        }
-                    });
-                    body.addEventListener("mouseleave", clearHover);
-                }
-
-                // --- підказка сум з OwnExpenses ------------------------------
-                // Категорії телефона не прив'язані до категорій бюджету: людина сама
-                // обирає, які витрати місяця скласти в поле. Обране вписується в поле
-                // (формулою, якщо доданків кілька), а зберігає кнопка «Зберегти» рядка.
-                (function () {
-                    const dataScript = document.getElementById("expense-suggestions");
-                    const suggestDialog = document.getElementById("suggest-dialog");
-                    if (!dataScript || !suggestDialog || !table) return;
-                    const months = JSON.parse(dataScript.textContent);
-                    const list = suggestDialog.querySelector("[data-suggest-list]");
-                    const sumOutput = suggestDialog.querySelector("[data-suggest-sum]");
-                    const formulaOutput = suggestDialog.querySelector("[data-suggest-formula]");
-                    const insert = suggestDialog.querySelector("[data-suggest-insert]");
-                    // Що вже вставлено в поля місяця на цій сторінці: monthPk → поле → {label, keys}.
-                    const used = {};
-                    let current = null;
-
-                    const cents = (amount) => Math.round(parseFloat(amount) * 100);
-                    const fromCents = (value) => money(value / 100);
-                    // Число для поля без зайвих нулів, як на сервері: 1200, 99.5.
-                    const plain = (value) => String(value / 100);
-
-                    // З чого складається сума категорії: її підкатегорії або вона сама.
-                    function leaves(group) {
-                        return group.children.length ? group.children : [group];
-                    }
-
-                    function usedElsewhere(key) {
-                        const fields = used[current.month] || {};
-                        return Object.entries(fields)
-                            .filter(([field, entry]) => field !== current.field && entry.keys.includes(key))
-                            .map(([, entry]) => entry.label);
-                    }
-
-                    function item(total, isChild) {
-                        const label = document.createElement("label");
-                        label.className = "overview-suggest-item" + (isChild ? " is-child" : "");
-                        const box = document.createElement("input");
-                        box.type = "checkbox";
-                        const name = document.createElement("span");
-                        name.className = "overview-suggest-name";
-                        name.textContent = total.name;
-                        label.append(box, name);
-                        const places = usedElsewhere(total.key);
-                        if (places.length) {
-                            const tag = document.createElement("span");
-                            tag.className = "overview-suggest-used";
-                            tag.textContent = "→ " + places.join(", ");
-                            tag.title = "Уже вставлено в інше поле цього місяця";
-                            label.append(tag);
-                        }
-                        const amount = document.createElement("span");
-                        amount.className = "overview-suggest-amount";
-                        amount.textContent = fromCents(cents(total.amount));
-                        label.append(amount);
-                        return { label, box };
-                    }
-
-                    function render(selected) {
-                        list.replaceChildren();
-                        current.groups = current.data.groups.map((group) => {
-                            const parent = item(group, false);
-                            list.append(parent.label);
-                            const children = group.children.map((child) => {
-                                const row = item(child, true);
-                                list.append(row.label);
-                                return { total: child, box: row.box };
-                            });
-                            const parts = children.length ? children : [{ total: group, box: parent.box }];
-                            parts.forEach(({ total, box }) => { box.checked = selected.has(total.key); });
-                            if (children.length) {
-                                parent.box.addEventListener("change", () => {
-                                    children.forEach(({ box }) => { box.checked = parent.box.checked; });
-                                    update();
-                                });
-                                children.forEach(({ box }) => box.addEventListener("change", update));
-                            } else {
-                                parent.box.addEventListener("change", update);
-                            }
-                            return { group, parent: parent.box, parts };
-                        });
-                        update();
-                    }
-
-                    // Доданки: уся категорія однією сумою, якщо обрано всі її підкатегорії.
-                    function terms() {
-                        const result = [];
-                        current.groups.forEach(({ group, parent, parts }) => {
-                            const chosen = parts.filter(({ box }) => box.checked);
-                            if (group.children.length) {
-                                parent.checked = chosen.length === parts.length;
-                                parent.indeterminate = chosen.length > 0 && chosen.length < parts.length;
-                            }
-                            if (!chosen.length) return;
-                            if (chosen.length === parts.length) {
-                                result.push({ cents: cents(group.amount), keys: parts.map(({ total }) => total.key) });
-                            } else {
-                                chosen.forEach(({ total }) => result.push({ cents: cents(total.amount), keys: [total.key] }));
-                            }
-                        });
-                        return result;
-                    }
-
-                    function update() {
-                        const chosen = terms();
-                        const total = chosen.reduce((sum, term) => sum + term.cents, 0);
-                        // Total expenses зберігає лише результат, тож туди одразу число.
-                        let formula = "";
-                        if (chosen.length > 1 && !current.isTotal) formula = "=" + chosen.map((term) => plain(term.cents)).join("+");
-                        else if (chosen.length) formula = plain(total);
-                        sumOutput.textContent = chosen.length ? fromCents(total) + " з " + fromCents(cents(current.data.total)) : "нічого";
-                        formulaOutput.textContent = formula || "—";
-                        insert.disabled = !chosen.length;
-                        insert.classList.toggle("opacity-50", !chosen.length);
-                        current.formula = formula;
-                        current.keys = chosen.flatMap((term) => term.keys);
-                    }
-
-                    function open(button) {
-                        const month = button.dataset.suggest;
-                        const data = months[month];
-                        if (!data) return;
-                        current = {
-                            month,
-                            data,
-                            button,
-                            input: button.parentElement.querySelector("input"),
-                            field: button.dataset.suggestField,
-                            label: button.dataset.suggestLabel,
-                        };
-                        const isTotal = current.isTotal = current.field === "total_expenses";
-                        suggestDialog.querySelector("[data-suggest-title]").textContent = current.label + " · " + data.label;
-                        suggestDialog.querySelector("[data-suggest-intro]").textContent =
-                            "Витрати OwnExpenses за " + data.label + ": " + fromCents(cents(data.total)) + ". " +
-                            (isTotal ? "Обрано всі." : "Оберіть категорії, що належать до цього поля.") +
-                            " Сума підставиться в поле, а збереже її кнопка збереження біля місяця.";
-                        const previous = (used[month] || {})[current.field];
-                        let selected = new Set();
-                        if (previous) selected = new Set(previous.keys);
-                        else if (isTotal) selected = new Set(data.groups.flatMap((group) => leaves(group).map((leaf) => leaf.key)));
-                        render(selected);
-                        suggestDialog.showModal();
-                        (list.querySelector("input:checked") || list.querySelector("input"))?.focus();
-                    }
-
-                    function setAll(checked) {
-                        current.groups.forEach(({ parts }) => parts.forEach(({ box }) => { box.checked = checked; }));
-                        update();
-                    }
-
-                    suggestDialog.querySelector("[data-suggest-all]").addEventListener("click", () => setAll(true));
-                    suggestDialog.querySelector("[data-suggest-none]").addEventListener("click", () => setAll(false));
-                    suggestDialog.querySelector("[data-suggest-cancel]").addEventListener("click", () => suggestDialog.close());
-                    suggestDialog.querySelector("form").addEventListener("submit", (event) => {
-                        event.preventDefault();
-                        if (!current.formula) return;
-                        current.input.value = current.formula;
-                        current.input.dispatchEvent(new Event("input", { bubbles: true }));
-                        used[current.month] = used[current.month] || {};
-                        used[current.month][current.field] = { label: current.label.replace(/: Як Є$/, ""), keys: current.keys };
-                        current.button.classList.add("is-used", "text-primary-600", "dark:text-primary-500");
-                        current.button.title = "Вставлено з OwnExpenses. Натисніть, щоб змінити вибір.";
-                        suggestDialog.close();
-                        current.input.focus();
-                    });
-
-                    table.addEventListener("click", (event) => {
-                        const button = event.target.closest("[data-suggest]");
-                        if (button) open(button);
-                    });
-                })();
-
-                // --- записи доходів, Savings і Notes ---------------------------
-                const dialog = document.getElementById("entry-dialog");
-                if (!dialog) return;
-                const form = document.getElementById("entry-form");
-                const title = dialog.querySelector("[data-dialog-title]");
-                const formStep = dialog.querySelector('[data-step="form"]');
-                const confirmStep = dialog.querySelector('[data-step="confirm"]');
-                const errors = dialog.querySelector("[data-errors]");
-                const submit = dialog.querySelector("[data-dialog-submit]");
-                const back = dialog.querySelector("[data-dialog-back]");
-                const destinations = document.getElementById("entry-destinations");
-                const fields = {
-                    amount: form.elements.amount,
-                    currency: form.elements.currency,
-                    destination: form.elements.destination,
-                    note: form.elements.note,
-                    text: form.elements.text,
-                };
-                let state = null;
-
-                const titles = { add: "новий запис", edit: "редагування запису", delete: "видалення запису" };
-
-                function showStep(step) {
-                    const confirming = step === "confirm";
-                    formStep.hidden = confirming;
-                    confirmStep.hidden = !confirming;
-                    back.hidden = !(confirming && state.action === "edit");
-                    submit.classList.toggle("overview-danger", state.action === "delete");
-                    submit.classList.toggle("bg-primary-600", state.action !== "delete");
-                    if (state.action === "add") submit.textContent = "Додати";
-                    else if (state.action === "delete") submit.textContent = "Видалити";
-                    else submit.textContent = confirming ? "Так, зберегти" : "Далі";
-                    state.step = step;
-                }
-
-                // Як запис виглядатиме після збереження: для підтвердження редагування.
-                function preview() {
-                    const symbols = { USD: ["$", ""], EUR: ["€", ""], PLN: ["", "zl"], USDT: ["", " USDT"], UAH: ["", ""] };
-                    if (state.type === "notes") return fields.text.value.split(/\s+/).join(" ").trim();
-                    let amount = fields.amount.value.trim();
-                    try { amount = money(evaluate(amount)); } catch (error) { /* лишаємо як введено */ }
-                    if (state.type === "savings") {
-                        const [prefix, suffix] = symbols[fields.currency.value] || ["", ""];
-                        amount = prefix + amount + suffix;
-                        const text = [fields.destination.value.trim(), fields.note.value.trim()].filter(Boolean).join(" · ");
-                        return [amount, text].filter(Boolean).join(" ");
-                    }
-                    return [amount, fields.note.value.trim()].filter(Boolean).join(" ");
-                }
-
-                function open(action, cell, button) {
-                    const values = button && button.dataset.values ? JSON.parse(button.dataset.values) : {};
-                    state = {
-                        action,
-                        cell,
-                        type: cell.dataset.entryType,
-                        entry: button ? button.dataset.entry : "",
-                        summary: button ? button.dataset.summary : "",
-                        original: values.text || "",
-                    };
-                    title.textContent = cell.dataset.label + ": " + titles[action];
-                    errors.textContent = "";
-                    form.reset();
-                    dialog.querySelectorAll("[data-for]").forEach((group) => {
-                        const visible = group.dataset.for.split(" ").includes(state.type);
-                        group.hidden = !visible;
-                        group.querySelectorAll("input, select, textarea").forEach((field) => { field.disabled = !visible; });
-                    });
-                    Object.entries(fields).forEach(([name, field]) => {
-                        if (name in values) field.value = values[name];
-                    });
-                    if (!fields.currency.value) fields.currency.value = "UAH";
-                    showResult(fields.amount);
-
-                    if (action === "delete") {
-                        dialog.querySelector("[data-confirm-question]").textContent = "Видалити цей запис? Його не можна буде відновити.";
-                        dialog.querySelector("[data-compare-before-label]").textContent = "Запис";
-                        dialog.querySelector("[data-compare-before]").textContent = state.summary;
-                        dialog.querySelector("[data-compare-after-label]").hidden = true;
-                        dialog.querySelector("[data-compare-after]").hidden = true;
-                        showStep("confirm");
-                    } else {
-                        showStep("form");
-                    }
-                    dialog.showModal();
-                    if (action !== "delete") {
-                        const first = [...formStep.querySelectorAll("input, textarea")].find((field) => !field.disabled);
-                        first?.focus();
-                    } else {
-                        submit.focus();
-                    }
-                }
-
-                function validate() {
-                    const required = [...formStep.querySelectorAll("[required]")].find((field) => !field.disabled && !field.value.trim());
-                    if (required) {
-                        errors.textContent = state.type === "notes" ? "Нотатка порожня." : "Вкажіть суму.";
-                        required.focus();
-                        return false;
-                    }
-                    if (resultOf(fields.amount).classList.contains("is-error") && !fields.amount.disabled) {
-                        errors.textContent = "Сума: помилка у формулі.";
-                        fields.amount.focus();
-                        return false;
-                    }
-                    return true;
-                }
-
-                async function send() {
-                    const data = new FormData(form);
-                    data.set("action", state.action);
-                    data.set("entry", state.entry);
-                    data.set("original", state.original);
-                    submit.disabled = true;
-                    try {
-                        const response = await fetch(state.cell.dataset.url, {
-                            method: "POST",
-                            body: data,
-                            headers: { "X-Requested-With": "XMLHttpRequest" },
-                            credentials: "same-origin",
-                        });
-                        const payload = await response.json().catch(() => ({ errors: ["Сервер відповів з помилкою (" + response.status + ")."] }));
-                        if (!response.ok) {
-                            errors.textContent = (payload.errors || ["Не вдалося зберегти."]).join(" ");
-                            if (state.action === "edit") showStep("form");
-                            return;
-                        }
-                        state.cell.innerHTML = payload.html;
-                        const destination = fields.destination.value.trim();
-                        if (state.type === "savings" && destination && ![...destinations.options].some((option) => option.value.toLowerCase() === destination.toLowerCase())) {
-                            destinations.append(new Option(destination, destination));
-                        }
-                        dialog.close();
-                    } catch (error) {
-                        errors.textContent = "Немає зв'язку із сервером. Спробуйте ще раз.";
-                    } finally {
-                        submit.disabled = false;
-                    }
-                }
-
-                form.addEventListener("submit", (event) => {
-                    event.preventDefault();
-                    errors.textContent = "";
-                    if (state.action === "edit" && state.step === "form") {
-                        if (!validate()) return;
-                        dialog.querySelector("[data-confirm-question]").textContent = "Зберегти зміни в записі?";
-                        dialog.querySelector("[data-compare-before-label]").textContent = "Було";
-                        dialog.querySelector("[data-compare-before]").textContent = state.summary;
-                        dialog.querySelector("[data-compare-after-label]").hidden = false;
-                        dialog.querySelector("[data-compare-after]").hidden = false;
-                        dialog.querySelector("[data-compare-after]").textContent = preview();
-                        showStep("confirm");
-                        submit.focus();
-                        return;
-                    }
-                    if (state.action !== "delete" && !validate()) return;
-                    send();
-                });
-                // Нотатка однорядкова (кожен рядок Notes окремий запис), тож Enter зберігає.
-                fields.text.addEventListener("keydown", (event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault();
-                        form.requestSubmit();
-                    }
-                });
-                back.addEventListener("click", () => { errors.textContent = ""; showStep("form"); });
-                dialog.querySelector("[data-dialog-cancel]").addEventListener("click", () => dialog.close());
-
-                table.addEventListener("click", (event) => {
-                    const button = event.target.closest("[data-entry-action]");
-                    const cell = button && button.closest("td[data-url]");
-                    if (!cell) return;
-                    open(button.dataset.entryAction, cell, button.dataset.entryAction === "add" ? null : button);
-                });
-            })();
-        </script>
-    {% else %}
-        <p>Місяців ще немає.</p>
-    {% endif %}
+    <script src="{% static 'budget/overview.js' %}" defer></script>
 {% endblock %}

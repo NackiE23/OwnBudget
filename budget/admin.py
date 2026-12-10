@@ -244,15 +244,22 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
         services.recalculate_with_following(month)
         self.message_month_checks(request, month)
 
-    def message_month_checks(self, request: HttpRequest, month: Month) -> None:
+    @staticmethod
+    def month_checks(month: Month) -> list[tuple[int, str]]:
+        """Попередження про місяць: (рівень повідомлення, текст)."""
+        checks = []
         if month.percent_warning:
-            messages.warning(request, f"{month}: {month.percent_warning} Нерозподілено {fmt(month.unallocated)}.")
+            checks.append((messages.WARNING, f"{month}: {month.percent_warning} Нерозподілено {fmt(month.unallocated)}."))
         mismatch = month.total_expenses_mismatch
         if mismatch:
-            messages.info(
-                request,
-                f"{month}: Total expenses відрізняється від суми рядків витрат на {fmt(mismatch)}.",
+            checks.append(
+                (messages.INFO, f"{month}: Total expenses відрізняється від суми рядків витрат на {fmt(mismatch)}.")
             )
+        return checks
+
+    def message_month_checks(self, request: HttpRequest, month: Month) -> None:
+        for level, text in self.month_checks(month):
+            messages.add_message(request, level, text)
 
     # --- колонки й підсумки ----------------------------------------------
 
@@ -389,6 +396,16 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
                 name="budget_month_overview",
             ),
             path(
+                "overview/table/",
+                self.admin_site.admin_view(self.overview_table_view),
+                name="budget_month_overview_table",
+            ),
+            path(
+                "overview/<int:object_id>/field/",
+                self.admin_site.admin_view(self.overview_field_view),
+                name="budget_month_overview_field",
+            ),
+            path(
                 "overview/<int:object_id>/save/",
                 self.admin_site.admin_view(self.overview_save_view),
                 name="budget_month_overview_save",
@@ -401,7 +418,90 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
         ]
         return urls + super().get_urls()
 
+    def overview_context(self, request: HttpRequest) -> dict:
+        """Спільне для сторінки місяця й таблиці року."""
+        return {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            # Поточний рік є серед кнопок, навіть поки в ньому немає жодного місяця.
+            "years": sorted(
+                {d.year for d in Month.objects.dates("period", "year")} | {timezone.localdate().year}, reverse=True
+            ),
+            "input_classes": " ".join(BASE_INPUT_CLASSES),
+            "can_change": self.has_change_permission(request),
+            "currencies": Currency.values,
+            "destinations": SavingsDestination.objects.filter(is_active=True).values_list("name", flat=True),
+        }
+
     def overview_view(self, request: HttpRequest):
+        """
+        Огляд у вигляді банківського застосунку: один місяць. На ПК зліва місяці
+        року, на телефоні місяці гортаються стрілками чи свайпом.
+        """
+        today = timezone.localdate()
+        month_id = request.GET.get("month", "")
+        year_param = request.GET.get("year", "")
+        if month_id.isdigit():
+            selected = get_object_or_404(Month, pk=month_id)
+        else:
+            candidates = Month.objects.order_by("-period")
+            if year_param.isdigit():
+                candidates = candidates.filter(period__year=int(year_param))
+            # Поточний місяць, інакше найновіший відкритий, інакше найновіший.
+            selected = (
+                candidates.filter(period=today.replace(day=1)).first()
+                or candidates.filter(status=Month.Status.OPEN).first()
+                or candidates.first()
+            )
+        if selected is not None:
+            year = selected.period.year
+        else:
+            year = int(year_param) if year_param.isdigit() else today.year
+
+        months = list(exports.months_queryset(Month.objects.filter(period__year=year)))
+        context = {**self.overview_context(request), "title": "Огляд", "selected_year": str(year)}
+        context["month_list"] = overview.month_list(months, selected)
+        if selected is not None:
+            selected = next(month for month in months if month.pk == selected.pk)
+            context.update(self.overview_panel_context(request, selected))
+            context["older"] = selected.previous()
+            context["newer"] = selected.following()
+        return TemplateResponse(request, "admin/budget/month/overview.html", context)
+
+    def overview_panel_context(self, request: HttpRequest, month: Month) -> dict:
+        """Панель місяця; month має бути з prefetch, як у months_queryset."""
+        editable = self.has_change_permission(request, month) and not month.is_closed
+        # Підказки з OwnExpenses лише там, де суму можна вписати: відкритий місяць.
+        breakdowns = analytics.monthly_expenses([month.period]) if editable else {}
+        return {
+            "panel": overview.month_panel(month, editable=editable, suggest=month.period in breakdowns),
+            "expense_suggestions": overview.expense_suggestions([month], breakdowns),
+        }
+
+    def overview_panel_payload(self, request: HttpRequest, month: Month) -> dict:
+        """Відповідь на зміну з панелі: нова панель, рядок місяця в списку й попередження."""
+        month = exports.months_queryset(Month.objects.filter(pk=month.pk)).get()
+        context = self.overview_panel_context(request, month)
+        item = overview.month_list([month], month)[0]
+        return {
+            "panel": render_to_string("admin/budget/month/overview_panel.html", context, request=request),
+            "item": render_to_string("admin/budget/month/overview_month_item.html", {"item": item}, request=request),
+            "messages": [text for _, text in self.month_checks(month)],
+        }
+
+    def overview_field_view(self, request: HttpRequest, object_id: int):
+        """Зберігає суми одного вікна панелі (Salary, Як Є й межу категорії тощо) і повертає нову панель."""
+        month = get_object_or_404(Month, pk=object_id)
+        if request.method != "POST" or not self.has_change_permission(request, month):
+            raise PermissionDenied
+        try:
+            changes = overview.save_month(month, request.POST)
+        except (overview.OverviewError, ValidationError) as error:
+            return JsonResponse({"errors": error.messages}, status=400)
+        self.log_overview_change(request, month, "; ".join(changes))
+        return JsonResponse(self.overview_panel_payload(request, month))
+
+    def overview_table_view(self, request: HttpRequest):
         queryset = Month.objects.all()
         # Без параметра показуємо поточний рік; «Усі роки» це ?year=all.
         year = request.GET.get("year") or str(timezone.localdate().year)
@@ -415,22 +515,13 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
         breakdowns = analytics.monthly_expenses([m.period for m in months if not m.is_closed]) if can_change else {}
         table = overview.Overview(months, suggest_periods=breakdowns)
         context = {
-            **self.admin_site.each_context(request),
-            "opts": self.model._meta,
-            "title": "Огляд місяців",
-            # Поточний рік є серед кнопок, навіть поки в ньому немає жодного місяця.
-            "years": sorted(
-                {d.year for d in Month.objects.dates("period", "year")} | {timezone.localdate().year}, reverse=True
-            ),
+            **self.overview_context(request),
+            "title": "Таблиця місяців",
             "selected_year": year,
             "table": table,
-            "input_classes": " ".join(BASE_INPUT_CLASSES),
-            "can_change": can_change,
             "expense_suggestions": overview.expense_suggestions(months, breakdowns),
-            "currencies": Currency.values,
-            "destinations": SavingsDestination.objects.filter(is_active=True).values_list("name", flat=True),
         }
-        return TemplateResponse(request, "admin/budget/month/overview.html", context)
+        return TemplateResponse(request, "admin/budget/month/overview_table.html", context)
 
     def overview_save_view(self, request: HttpRequest, object_id: int):
         month = get_object_or_404(Month, pk=object_id)
@@ -450,7 +541,7 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
             messages.success(request, f"{month}: збережено.")
             self.message_month_checks(request, month)
 
-        url = reverse("admin:budget_month_overview")
+        url = reverse("admin:budget_month_overview_table")
         year = request.POST.get("year", "")
         if year.isdigit() or year == OVERVIEW_ALL_YEARS:
             url += f"?year={year}"
@@ -465,8 +556,8 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
     def overview_entry_view(self, request: HttpRequest, object_id: int, kind: str):
         """
         Додає, змінює чи видаляє запис у стовпці-списку огляду (доходи, Savings,
-        Notes). Відповідає JSON з новим вмістом комірки, щоб не втратити
-        незбережені зміни в інших полях рядка.
+        Notes). Відповідає JSON з новим вмістом комірки таблиці, щоб не втратити
+        незбережені зміни в інших полях рядка; з layout=panel — новою панеллю місяця.
         """
         month = get_object_or_404(Month, pk=object_id)
         if request.method != "POST" or not self.has_change_permission(request, month):
@@ -476,6 +567,8 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
         except (overview.OverviewError, ValidationError) as error:
             return JsonResponse({"errors": error.messages}, status=400)
         self.log_overview_change(request, month, change)
+        if request.POST.get("layout") == "panel":
+            return JsonResponse(self.overview_panel_payload(request, month))
         month = exports.months_queryset(Month.objects.filter(pk=month.pk)).get()
         cell = overview.entries_cell(month, kind)
         html = render_to_string(

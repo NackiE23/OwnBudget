@@ -1,0 +1,140 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'budget/overview.css' %}">
+    <style>
+        /* Таблиця ширша за екран: скрол усередині блоку, Month і заголовки закріплені. */
+        .overview-scroll { overflow: auto; max-height: calc(100vh - 13rem); }
+        .overview-table { border-collapse: separate; border-spacing: 0; min-width: 100%; --overview-hover: rgba(15, 23, 42, 0.05); }
+        .dark .overview-table { --overview-hover: rgba(255, 255, 255, 0.06); }
+        .overview-table th, .overview-table td { vertical-align: top; }
+        .overview-table thead { position: sticky; top: 0; z-index: 2; }
+        .overview-table .overview-sticky { position: sticky; left: 0; z-index: 1; }
+        .overview-table .overview-number { text-align: right; white-space: nowrap; }
+        .overview-table .overview-plain { white-space: nowrap; }
+        .overview-table .overview-group-start { border-left-width: 1px; }
+        .overview-table .overview-editing td { padding: 0.375rem; }
+        /* Місяць і кнопка збереження іконкою в один рядок: стовпець вузький. */
+        .overview-month { align-items: center; display: flex; gap: 0.375rem; }
+        .overview-save-button { align-items: center; display: inline-flex; padding: 0.25rem; }
+        .overview-save-button:hover { filter: brightness(1.1); }
+        .overview-save-button .material-symbols-outlined { font-size: 1.125rem; }
+        .overview-table input.overview-input { min-width: 7.5rem; text-align: right; }
+        /* «Опис» у «Знято з накопичень»: текст із переносами рядків. */
+        .overview-table .overview-text { min-width: 16rem; max-width: 24rem; overflow-wrap: anywhere; white-space: pre-line; }
+        .overview-table textarea.overview-textarea { display: block; field-sizing: content; min-height: 2.5rem; resize: vertical; width: 100%; }
+        .overview-table tbody tr.is-hover-row .overview-textarea,
+        .overview-table tbody .is-hover-col .overview-textarea { background-color: transparent; }
+
+        /* Порожня комірка місяця, який не редагується: прочерк замість пустоти. */
+        .overview-empty { opacity: 0.4; }
+
+        /* Рядок і стовпець під курсором трохи темніші, на перетині ще темніше. */
+        .overview-table tbody tr.is-hover-row > *,
+        .overview-table tbody .is-hover-col { background-image: linear-gradient(var(--overview-hover), var(--overview-hover)); }
+        .overview-table tbody tr.is-hover-row > .is-hover-col {
+            background-image: linear-gradient(var(--overview-hover), var(--overview-hover)), linear-gradient(var(--overview-hover), var(--overview-hover));
+        }
+        .overview-table tbody tr.is-hover-row .overview-input,
+        .overview-table tbody .is-hover-col .overview-input { background-color: transparent; }
+
+
+        /* Позначки «Як Є»: золотий краще за план, зелений у межах, червоний гірше. */
+        .overview-mark-gold { background-color: rgba(234, 179, 8, 0.3); }
+        .overview-mark-green { background-color: rgba(34, 197, 94, 0.25); }
+        .overview-mark-red { background-color: rgba(239, 68, 68, 0.25); }
+        .overview-table td[class*="overview-mark-"] .overview-input { background-color: transparent; }
+
+        /* Комірки-списки: доходи, Savings, Notes. */
+        .overview-table .overview-entries-cell { min-width: 15rem; }
+        .overview-table .overview-entries-cell[data-entry-type="notes"] { min-width: 20rem; }
+        .overview-entries { display: flex; flex-direction: column; gap: 0.125rem; }
+        .overview-entry { align-items: baseline; border-radius: 0.25rem; display: flex; gap: 0.5rem; padding: 0.125rem 0.25rem; }
+        .overview-entry:hover { background-color: var(--overview-hover); }
+        .overview-entry-amount { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+        .overview-entry-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .overview-entry-formula { font-size: 0.75rem; opacity: 0.6; overflow-wrap: anywhere; }
+        .overview-entry-actions { display: flex; flex-shrink: 0; gap: 0.125rem; opacity: 0.35; transition: opacity 0.15s; }
+        .overview-entry:hover .overview-entry-actions, .overview-entry:focus-within .overview-entry-actions { opacity: 1; }
+        .overview-icon-button[data-entry-action="delete"]:hover { color: rgb(220, 38, 38); }
+        .overview-icon-button .material-symbols-outlined { font-size: 1.125rem; }
+        .overview-entries-total { border-top-width: 1px; font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 0.25rem; padding: 0.25rem 0.25rem 0; }
+        .overview-entry-add { align-items: center; border-radius: 0.25rem; display: inline-flex; font-size: 0.875rem; gap: 0.25rem; margin-top: 0.25rem; opacity: 0.7; padding: 0.125rem 0.375rem 0.125rem 0.125rem; white-space: nowrap; }
+        .overview-entry-add:hover { background-color: var(--overview-hover); opacity: 1; }
+        .overview-entry-add .material-symbols-outlined { font-size: 1.125rem; }
+
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="flex flex-wrap gap-2 items-center mb-4">
+        <a href="?year=all" class="border border-base-200 px-3 py-1 rounded-default {% if selected_year == 'all' %}bg-primary-600 text-white{% endif %}">Усі роки</a>
+        {% for year in years %}
+            <a href="?year={{ year }}" class="border border-base-200 px-3 py-1 rounded-default {% if selected_year == year|stringformat:'s' %}bg-primary-600 text-white{% endif %}">{{ year }}</a>
+        {% endfor %}
+        <a href="{% url 'admin:budget_month_overview' %}{% if selected_year != 'all' %}?year={{ selected_year }}{% endif %}" class="border border-base-200 ml-auto px-3 py-1 rounded-default" style="align-items: center; display: inline-flex; gap: 0.25rem;"><span class="material-symbols-outlined" style="font-size: 1.125rem;" aria-hidden="true">dashboard</span>Огляд місяця</a>
+        <a href="{% url 'admin:budget_month_export_all_csv' %}" class="border border-base-200 px-3 py-1 rounded-default">Експорт у CSV</a>
+    </div>
+
+    {% if table.months %}
+        {% with rows=table.rows header_bottom=table.header_bottom %}
+            {% for row in rows %}
+                {% if row.editable and can_change %}
+                    <form id="month-form-{{ row.month.pk }}" method="post" action="{% url 'admin:budget_month_overview_save' row.month.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="year" value="{{ selected_year }}">
+                    </form>
+                {% endif %}
+            {% endfor %}
+
+            <div class="overview-scroll bg-white border border-base-200 rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+                <table class="overview-table">
+                    <thead class="text-font-important-light dark:text-font-important-dark">
+                        <tr>
+                            <th rowspan="2" class="overview-sticky bg-base-50 border-b border-r border-base-200 font-semibold px-3 py-2 text-left whitespace-nowrap dark:bg-base-800 dark:border-base-700">Month</th>
+                            {% for header in table.header_top %}
+                                <th rowspan="{{ header.rowspan }}" colspan="{{ header.colspan }}" class="bg-base-50 border-b border-base-200 font-semibold px-3 py-2 whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% if header.colspan > 1 %}overview-group-start text-center{% else %}text-left{% endif %}">{{ header.label }}</th>
+                            {% endfor %}
+                        </tr>
+                        <tr>
+                            {% for header in header_bottom %}
+                                <th class="bg-base-50 border-b border-base-200 font-normal px-3 py-1 whitespace-nowrap dark:bg-base-800 dark:border-base-700 {% if header.first %}overview-group-start{% endif %} {% if header.kind == 'text' %}text-left{% else %}text-right{% endif %}">{{ header.label }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr id="month-{{ row.month.pk }}"{% if row.editable and can_change %} class="overview-editing"{% endif %}>
+                                <th scope="row" class="overview-sticky overview-plain bg-white border-b border-r border-base-200 font-semibold px-3 py-2 text-left dark:bg-base-900 dark:border-base-800">
+                                    <div class="overview-month">
+                                        <a href="{% url 'admin:budget_month_change' row.month.pk %}" class="text-primary-600 underline dark:text-primary-500" title="Повне редагування місяця">{{ row.month }}</a>
+                                        {% if row.editable and can_change %}
+                                            <button type="submit" form="month-form-{{ row.month.pk }}" class="overview-save-button bg-primary-600 rounded-default text-white" title="Зберегти зміни місяця {{ row.month }}" aria-label="Зберегти зміни місяця {{ row.month }}"><span class="material-symbols-outlined">save</span></button>
+                                        {% endif %}
+                                    </div>
+                                </th>
+                                {% for cell in row.cells %}
+                                    {% if cell.kind == "entries" %}
+                                        <td class="overview-entries-cell border-b border-base-200 px-3 py-2 dark:border-base-800" data-entry-type="{{ cell.entry_type }}" data-label="{{ cell.label }} · {{ row.month }}"{% if row.editable and can_change %} data-url="{% url 'admin:budget_month_overview_entry' row.month.pk cell.field %}"{% endif %}>{% if row.editable and can_change %}{% include "admin/budget/month/overview_entries.html" with editable=True %}{% else %}{% include "admin/budget/month/overview_entries.html" with editable=False %}{% endif %}</td>
+                                    {% else %}
+                                        <td class="overview-{{ cell.kind }} border-b border-base-200 px-3 py-2 dark:border-base-800{% if cell.mark %} overview-mark-{{ cell.mark }}{% endif %}"{% if cell.title %} title="{{ cell.title }}"{% endif %}>{% if row.editable and can_change and cell.field %}{% if cell.kind == "text" %}<textarea name="{{ cell.field }}" rows="2" maxlength="2000" form="month-form-{{ row.month.pk }}" class="overview-textarea {{ input_classes }}" placeholder="на що зняли" aria-label="{{ cell.label }} · {{ row.month }}">{{ cell.value }}</textarea>{% elif cell.suggest %}<div class="overview-input-wrap"><input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula><button type="button" class="overview-icon-button overview-suggest-button" data-suggest="{{ row.month.pk }}" data-suggest-field="{{ cell.field }}" data-suggest-label="{{ cell.label }}" title="Підказати суму з витрат OwnExpenses" aria-label="Підказати суму з витрат OwnExpenses"><span class="material-symbols-outlined">playlist_add_check</span></button></div>{% else %}<input type="text" inputmode="decimal" name="{{ cell.field }}" value="{{ cell.value }}" form="month-form-{{ row.month.pk }}" class="overview-input {{ input_classes }}" data-formula>{% endif %}{% if cell.kind != "text" %}<div class="overview-result"></div>{% endif %}{% elif cell.display %}{{ cell.display }}{% if cell.formula %}<div class="overview-formula">{{ cell.formula }}</div>{% endif %}{% else %}<span class="overview-empty">—</span>{% endif %}</td>
+                                    {% endif %}
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endwith %}
+
+        {% include "admin/budget/month/overview_dialogs.html" %}
+
+        <script src="{% static 'budget/overview.js' %}" defer></script>
+    {% else %}
+        <p>Місяців ще немає.</p>
+    {% endif %}
+{% endblock %}

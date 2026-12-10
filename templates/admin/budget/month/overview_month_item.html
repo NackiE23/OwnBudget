@@ -1,0 +1,11 @@
+{% comment %}Місяць у списку зліва: назва, Salary, замок закритого, кольори категорій. Його ж повертає збереження з панелі.{% endcomment %}
+<a href="?month={{ item.month.pk }}" class="ob-month-item{% if item.selected %} is-selected{% endif %}"{% if item.selected %} aria-current="page"{% endif %}>
+    <span class="ob-month-top">
+        <span class="ob-month-name">{{ item.name }}</span>
+        {% if item.month.is_closed %}<span class="material-symbols-outlined ob-lock" title="Закритий" aria-label="закритий">lock</span>{% endif %}
+    </span>
+    <span class="ob-month-bottom">
+        <span class="ob-num">{{ item.salary }}</span>
+        <span class="ob-dots" aria-hidden="true">{% for mark in item.marks %}<span class="ob-dot ob-dot-{{ mark }}"></span>{% endfor %}</span>
+    </span>
+</a>

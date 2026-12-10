@@ -39,6 +39,7 @@ class AdminTests(TestCase):
             reverse("admin:budget_month_add"),
             reverse("admin:budget_month_change", args=[month.pk]),
             reverse("admin:budget_month_overview"),
+            reverse("admin:budget_month_overview_table"),
             reverse("admin:budget_savingsentry_changelist"),
             reverse("admin:budget_allocationcategory_changelist"),
             reverse("admin:budget_linetype_changelist"),
@@ -107,7 +108,7 @@ class AdminTests(TestCase):
     def test_overview_shows_newest_month_first(self):
         make_month(SEP)
         make_month(datetime.date(2025, 10, 1))
-        content = self.client.get(reverse("admin:budget_month_overview") + "?year=all").content.decode("utf-8")
+        content = self.client.get(reverse("admin:budget_month_overview_table") + "?year=all").content.decode("utf-8")
         self.assertLess(content.index("10.25"), content.index("09.25"))
 
     def test_export_csv(self):

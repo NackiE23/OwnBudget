@@ -1,0 +1,261 @@
+/* Спільне для огляду місяця й таблиці року: формули, підказка з OwnExpenses, вікна. */
+:root { --overview-hover: rgba(15, 23, 42, 0.05); }
+.dark { --overview-hover: rgba(255, 255, 255, 0.06); }
+
+.overview-result { font-size: 0.75rem; line-height: 1rem; margin-top: 0.25rem; opacity: 0.75; text-align: right; }
+.overview-result:empty { display: none; }
+/* Формула під сумою закритого місяця: аванс + решта, лікарняні тощо. */
+.overview-formula { font-size: 0.75rem; line-height: 1rem; margin-top: 0.125rem; opacity: 0.6; overflow-wrap: break-word; white-space: normal; }
+.overview-result.is-error { color: rgb(220, 38, 38); opacity: 1; }
+
+.overview-icon-button { align-items: center; border-radius: 0.25rem; display: inline-flex; padding: 0.125rem; }
+.overview-icon-button:hover { background-color: var(--overview-hover); }
+
+/* Кнопка підказки з OwnExpenses біля «Як Є» і Total expenses. */
+.overview-input-wrap { align-items: center; display: flex; gap: 0.125rem; }
+.overview-input-wrap .overview-input { flex: 1; }
+.overview-suggest-button { opacity: 0.45; }
+.overview-suggest-button:hover, .overview-suggest-button:focus-visible { opacity: 1; }
+.overview-suggest-button.is-used { opacity: 1; }
+
+/* Вікно підказки: витрати OwnExpenses місяця за категоріями. */
+.overview-dialog.overview-suggest-dialog { width: 34rem; }
+.overview-suggest-intro { font-size: 0.875rem; margin-bottom: 0.75rem; opacity: 0.8; }
+.overview-suggest-list { border-bottom-width: 1px; border-top-width: 1px; max-height: min(55vh, 28rem); overflow-y: auto; padding: 0.25rem 0; }
+/* .overview-dialog у селекторі: інакше перебиває загальне правило для label у вікні. */
+.overview-dialog .overview-suggest-item { align-items: center; border-radius: 0.25rem; cursor: pointer; display: flex; font-weight: 500; gap: 0.5rem; margin: 0; padding: 0.25rem 0.375rem; }
+.overview-dialog .overview-suggest-item:hover { background-color: rgba(15, 23, 42, 0.05); }
+.dark .overview-dialog .overview-suggest-item:hover { background-color: rgba(255, 255, 255, 0.06); }
+.overview-dialog .overview-suggest-item.is-child { font-size: 0.875rem; font-weight: 400; padding-left: 2rem; }
+.overview-suggest-dialog .overview-suggest-item input { flex-shrink: 0; width: auto; }
+.overview-suggest-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.overview-suggest-used { border-radius: 9999px; font-size: 0.75rem; opacity: 0.75; padding: 0 0.375rem; white-space: nowrap; background-color: rgba(15, 23, 42, 0.07); }
+.dark .overview-suggest-used { background-color: rgba(255, 255, 255, 0.1); }
+.overview-suggest-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.overview-suggest-summary { display: grid; font-size: 0.875rem; gap: 0.25rem 0.75rem; grid-template-columns: auto 1fr; margin-top: 0.75rem; }
+.overview-suggest-summary dt { opacity: 0.7; }
+.overview-suggest-summary dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.overview-suggest-tools { display: flex; font-size: 0.875rem; gap: 0.75rem; margin-bottom: 0.5rem; }
+.overview-suggest-tools button { text-decoration: underline; opacity: 0.8; }
+
+/* Вікно запису. */
+/* Скидання стилів Unfold обнуляє відступи, тож центр вікна задаємо явно. */
+.overview-dialog { border-radius: 0.5rem; margin: auto; max-width: calc(100vw - 2rem); padding: 1.25rem; width: 28rem; }
+.overview-dialog::backdrop { background-color: rgba(0, 0, 0, 0.45); }
+.overview-dialog label { display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.25rem; }
+.overview-dialog .overview-field { margin-bottom: 0.75rem; }
+.overview-dialog .overview-field-row { display: flex; gap: 0.75rem; }
+.overview-dialog .overview-field-row > .overview-field { flex: 1; min-width: 0; }
+.overview-dialog .overview-field-row > .overview-field-narrow { flex: 0 0 7rem; }
+.overview-dialog input, .overview-dialog select, .overview-dialog textarea { width: 100%; }
+.overview-dialog [hidden] { display: none !important; }
+.overview-dialog .overview-compare { display: grid; gap: 0.25rem 0.75rem; grid-template-columns: auto 1fr; margin-top: 0.75rem; }
+.overview-dialog .overview-compare dt { opacity: 0.7; }
+.overview-dialog .overview-compare dd { overflow-wrap: anywhere; }
+.overview-dialog .overview-errors { color: rgb(220, 38, 38); font-size: 0.875rem; margin-bottom: 0.75rem; }
+.overview-dialog .overview-errors:empty { display: none; }
+.overview-dialog .overview-buttons { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem; }
+.overview-dialog .overview-danger { background-color: rgb(220, 38, 38); }
+
+/* ===================================================================
+   Сторінка місяця (ob-): як у банківському застосунку.
+   Телефон (<768px): одна колонка, темна картка-підсумок, шторки знизу.
+   ПК: зліва місяці року, справа панель із плитками.
+   Власні правила: зібраний CSS Unfold має не всі класи Tailwind.
+   =================================================================== */
+.ob-page {
+    --ob-surface: #fff;
+    --ob-soft: var(--color-base-50);
+    --ob-line: var(--color-base-200);
+    --ob-muted: var(--color-font-subtle-light);
+    --ob-strong: var(--color-font-important-light);
+    --ob-accent: var(--color-primary-600);
+    --ob-gold: rgb(234 179 8);
+    --ob-green: rgb(34 197 94);
+    --ob-red: rgb(239 68 68);
+    --ob-red-text: rgb(220 38 38);
+    --ob-green-text: rgb(22 163 74);
+    --ob-hero: var(--color-base-900);
+    align-items: start;
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: 15rem minmax(0, 1fr);
+}
+.dark .ob-page {
+    --ob-surface: var(--color-base-900);
+    --ob-soft: var(--color-base-800);
+    --ob-line: var(--color-base-800);
+    --ob-muted: var(--color-font-subtle-dark);
+    --ob-strong: var(--color-font-important-dark);
+    --ob-accent: var(--color-primary-500);
+    --ob-red-text: rgb(248 113 113);
+    --ob-green-text: rgb(74 222 128);
+    --ob-hero: var(--color-base-800);
+}
+.ob-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ob-muted { color: var(--ob-muted); font-weight: 400; }
+.ob-empty { color: var(--ob-muted); font-size: 0.875rem; padding: 0.25rem 0; }
+.ob-formula { color: var(--ob-muted); display: block; font-size: 0.75rem; line-height: 1rem; overflow-wrap: anywhere; }
+.ob-h { color: var(--ob-strong); font-size: 0.9375rem; font-weight: 600; }
+
+/* --- список місяців ------------------------------------------------- */
+.ob-months { background: var(--ob-surface); border: 1px solid var(--ob-line); border-radius: 0.75rem; overflow: hidden; position: sticky; top: 1rem; }
+.ob-years { border-bottom: 1px solid var(--ob-line); display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.5rem; }
+.ob-chip { border: 1px solid var(--ob-line); border-radius: 9999px; display: inline-block; font-size: 0.8125rem; padding: 0.125rem 0.625rem; }
+.ob-chip.is-active { background: var(--ob-accent); border-color: var(--ob-accent); color: #fff; }
+.ob-month-list { max-height: calc(100vh - 16rem); overflow-y: auto; }
+.ob-month-list .ob-empty { padding: 0.75rem; }
+.ob-month-item { border-bottom: 1px solid var(--ob-line); display: block; padding: 0.5rem 0.75rem; }
+.ob-month-item:hover { background: var(--overview-hover); }
+.ob-month-item.is-selected { background: var(--ob-soft); box-shadow: inset 3px 0 0 var(--ob-accent); }
+.ob-month-top, .ob-month-bottom { align-items: center; display: flex; gap: 0.5rem; justify-content: space-between; }
+.ob-month-name { color: var(--ob-strong); font-weight: 500; }
+.ob-month-bottom { color: var(--ob-muted); font-size: 0.8125rem; }
+.ob-lock { color: var(--ob-muted); font-size: 1rem; }
+.ob-dots { display: flex; flex-wrap: wrap; gap: 0.1875rem; justify-content: flex-end; max-width: 7rem; }
+.ob-dot { border-radius: 9999px; display: inline-block; height: 0.4375rem; width: 0.4375rem; }
+.ob-dot-gold { background: var(--ob-gold); }
+.ob-dot-green { background: var(--ob-green); }
+.ob-dot-red { background: var(--ob-red); }
+.ob-months-links { display: flex; flex-direction: column; font-size: 0.875rem; padding: 0.375rem; }
+.ob-months-links a { align-items: center; border-radius: 0.375rem; color: var(--ob-muted); display: flex; gap: 0.375rem; padding: 0.375rem; }
+.ob-months-links a:hover { background: var(--overview-hover); color: var(--ob-strong); }
+.ob-months-links .material-symbols-outlined { font-size: 1.125rem; }
+
+/* --- заголовок місяця ------------------------------------------------ */
+.ob-main { min-width: 0; }
+.ob-head { align-items: center; display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.ob-arrow { align-items: center; border-radius: 9999px; color: var(--ob-strong); display: inline-flex; height: 2.25rem; justify-content: center; width: 2.25rem; }
+.ob-arrow:hover { background: var(--overview-hover); }
+.ob-arrow.is-disabled { opacity: 0.25; }
+.ob-title { align-items: baseline; cursor: default; display: flex; flex-wrap: wrap; gap: 0 0.625rem; text-align: left; }
+.ob-title-name { color: var(--ob-strong); font-size: 1.25rem; font-weight: 600; }
+.ob-title-status { align-items: center; color: var(--ob-muted); display: inline-flex; font-size: 0.875rem; gap: 0.125rem; }
+.ob-title-status .material-symbols-outlined { font-size: 1rem; }
+.ob-title-caret { display: none; }
+.ob-head-link { align-items: center; border: 1px solid var(--ob-line); border-radius: 0.5rem; color: var(--ob-muted); display: inline-flex; font-size: 0.875rem; gap: 0.25rem; margin-left: auto; padding: 0.25rem 0.625rem; }
+.ob-head-link:hover { color: var(--ob-strong); }
+.ob-head-link .material-symbols-outlined { font-size: 1.125rem; }
+
+/* --- підсумок: на ПК чотири плитки ----------------------------------- */
+.ob-summary { display: grid; gap: 0.75rem; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1rem; }
+.ob-metric { background: var(--ob-surface); border: 1px solid var(--ob-line); border-radius: 0.75rem; color: inherit; display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; padding: 0.75rem 0.875rem; text-align: left; }
+button.ob-metric:not(:disabled) { cursor: pointer; }
+button.ob-metric:not(:disabled):hover { border-color: var(--ob-accent); }
+.ob-metric-label { color: var(--ob-muted); font-size: 0.8125rem; }
+.ob-metric-value { color: var(--ob-strong); font-size: 1.375rem; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
+.ob-metric-hint { color: var(--ob-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.ob-warning { align-items: center; background: rgb(234 179 8 / 0.15); border-radius: 0.5rem; display: flex; font-size: 0.875rem; gap: 0.375rem; margin-bottom: 1rem; padding: 0.5rem 0.75rem; }
+.ob-warning .material-symbols-outlined { color: rgb(202 138 4); font-size: 1.125rem; }
+
+/* --- категорії й списки ---------------------------------------------- */
+.ob-columns { align-items: start; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.ob-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.ob-section { background: var(--ob-surface); border: 1px solid var(--ob-line); border-radius: 0.75rem; padding: 0.75rem 0.875rem; }
+.ob-section-head { align-items: center; display: flex; gap: 0.5rem; margin-bottom: 0.5rem; min-height: 1.75rem; }
+.ob-section-head .ob-muted { font-size: 0.8125rem; }
+.ob-add { align-items: center; border-radius: 9999px; color: var(--ob-accent); display: inline-flex; height: 1.75rem; justify-content: center; margin-left: auto; width: 1.75rem; }
+.ob-add:hover { background: var(--overview-hover); }
+.ob-categories { display: grid; gap: 0.625rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ob-card { background: var(--ob-surface); border: 1px solid var(--ob-line); border-radius: 0.625rem; color: inherit; display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; padding: 0.625rem 0.75rem; text-align: left; }
+button.ob-card:not(:disabled) { cursor: pointer; }
+button.ob-card:not(:disabled):hover { border-color: var(--ob-accent); }
+.ob-card.is-empty { border-style: dashed; }
+.ob-card-top { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0 0.5rem; justify-content: space-between; }
+.ob-card-name { color: var(--ob-strong); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.ob-card-amount { color: var(--ob-strong); font-weight: 600; margin-left: auto; }
+.ob-bar { background: var(--ob-soft); border-radius: 9999px; display: block; height: 0.375rem; overflow: hidden; }
+.dark .ob-bar { background: var(--color-base-700); }
+.ob-bar > span { background: var(--ob-accent); border-radius: 9999px; display: block; height: 100%; }
+.ob-mark-gold .ob-bar > span { background: var(--ob-gold); }
+.ob-mark-green .ob-bar > span { background: var(--ob-green); }
+.ob-mark-red .ob-bar > span { background: var(--ob-red); }
+.ob-card-delta { color: var(--ob-muted); font-size: 0.8125rem; }
+.ob-mark-red .ob-card-delta { color: var(--ob-red-text); }
+.ob-mark-red { border-color: rgb(239 68 68 / 0.45); }
+.ob-card-description { font-size: 0.8125rem; overflow-wrap: anywhere; white-space: pre-line; }
+
+.ob-list { display: flex; flex-direction: column; }
+.ob-list > li + li { border-top: 1px solid var(--ob-line); }
+.ob-row, .ob-entry { align-items: center; color: inherit; display: flex; gap: 0.5rem; padding: 0.4375rem 0; text-align: left; width: 100%; }
+button.ob-row:not(:disabled) { cursor: pointer; }
+button.ob-row:not(:disabled):hover { color: var(--ob-accent); }
+.ob-row-main { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ob-entry-amount { font-weight: 500; }
+.ob-entry-amount.is-income { color: var(--ob-green-text); }
+.ob-entry-actions { display: flex; flex-shrink: 0; gap: 0.125rem; opacity: 0.4; }
+.ob-entry:hover .ob-entry-actions, .ob-entry:focus-within .ob-entry-actions { opacity: 1; }
+.ob-entry-actions .overview-icon-button[data-entry-action="delete"]:hover { color: var(--ob-red-text); }
+.ob-field-note { color: var(--ob-muted, inherit); font-size: 0.8125rem; margin-top: 0.25rem; opacity: 0.85; }
+
+/* --- кнопка «+» і повідомлення ------------------------------------- */
+.ob-fab { display: none; }
+.ob-toasts { bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; left: 50%; max-width: calc(100vw - 2rem); position: fixed; transform: translateX(-50%); width: 26rem; z-index: 60; }
+.ob-toast { background: var(--color-base-900); border-radius: 0.625rem; box-shadow: 0 6px 20px rgb(0 0 0 / 0.2); color: #fff; font-size: 0.875rem; padding: 0.625rem 0.875rem; }
+.dark .ob-toast { background: var(--color-base-700); }
+.ob-empty-page { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
+
+/* --- вузький ПК: категорії в одну колонку справа від списку ------- */
+@media (max-width: 1279.98px) {
+    .ob-columns { grid-template-columns: minmax(0, 1fr); }
+    .ob-side { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+}
+
+/* --- телефон --------------------------------------------------------- */
+@media (max-width: 767.98px) {
+    .ob-page { display: block; }
+    .ob-months { display: none; margin-bottom: 1rem; position: static; }
+    .ob-months.is-open { display: block; }
+    .ob-month-list { max-height: 50vh; }
+    .ob-head { gap: 0.25rem; justify-content: space-between; margin-bottom: 0.75rem; }
+    .ob-head-link span:last-child { display: none; }
+    .ob-head-link { border: 0; margin-left: 0; padding: 0.25rem; }
+    .ob-title { align-items: center; cursor: pointer; flex-direction: column; flex: 1; }
+    .ob-title-name { font-size: 1.0625rem; }
+    .ob-title-caret { display: inline; }
+
+    /* Темна картка-підсумок: Salary великим, решта трьома стовпцями. */
+    .ob-summary { background: var(--ob-hero); border-radius: 1.125rem; color: #fff; gap: 0.75rem 0.5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 1rem; }
+    .ob-metric { background: transparent; border: 0; border-radius: 0.5rem; padding: 0; }
+    .ob-metric-main { grid-column: 1 / -1; }
+    .ob-summary .ob-metric-label, .ob-summary .ob-metric-hint { color: rgb(255 255 255 / 0.7); }
+    .ob-summary .ob-metric-value { color: #fff; font-size: 1rem; }
+    .ob-summary .ob-metric-main .ob-metric-value { font-size: 1.875rem; }
+    button.ob-metric:not(:disabled):hover { border-color: transparent; }
+
+    .ob-columns, .ob-side { align-items: stretch; display: flex; flex-direction: column; gap: 0.75rem; }
+    .ob-section { border: 0; border-radius: 0; padding: 0; background: transparent; }
+    .ob-section-head { margin-bottom: 0.125rem; }
+    .ob-categories { display: flex; flex-direction: column; gap: 0; }
+    .ob-card { background: transparent; border: 0; border-bottom: 1px solid var(--ob-line); border-radius: 0; padding: 0.625rem 0; }
+    .ob-card.is-empty { border-style: solid; }
+    .ob-mark-red { border-color: var(--ob-line); }
+    .ob-entry-actions { opacity: 1; }
+
+    /* Кнопка «+» над нижньою панеллю навігації. */
+    .ob-fab { bottom: calc(4.25rem + env(safe-area-inset-bottom)); display: block; position: fixed; right: 1rem; z-index: 40; }
+    .ob-fab summary { align-items: center; background: var(--ob-accent); border-radius: 9999px; box-shadow: 0 6px 16px rgb(0 0 0 / 0.25); color: #fff; cursor: pointer; display: flex; height: 3.25rem; justify-content: center; list-style: none; width: 3.25rem; }
+    .ob-fab summary::-webkit-details-marker { display: none; }
+    .ob-fab[open] summary .material-symbols-outlined { transform: rotate(45deg); }
+    .ob-fab-menu { background: var(--ob-surface); border: 1px solid var(--ob-line); border-radius: 0.75rem; bottom: 3.75rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); display: flex; flex-direction: column; min-width: 12rem; padding: 0.25rem; position: absolute; right: 0; }
+    .ob-fab-menu button { border-radius: 0.5rem; padding: 0.625rem 0.75rem; text-align: left; }
+    .ob-fab-menu button:hover { background: var(--overview-hover); }
+    .ob-panel { padding-bottom: 4.5rem; }
+    .ob-toasts { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+
+    /* Вікна на сторінці місяця стають шторками знизу. */
+    .ob-dialogs .overview-dialog {
+        border-radius: 1.125rem 1.125rem 0 0;
+        margin: auto 0 0;
+        max-height: 90vh;
+        max-width: 100vw;
+        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+        width: 100vw;
+    }
+    .ob-dialogs .overview-dialog .overview-buttons > * { flex: 1; padding-bottom: 0.625rem; padding-top: 0.625rem; }
+    .ob-dialogs .overview-dialog input, .ob-dialogs .overview-dialog textarea { font-size: 1rem; }
+}
+.ob-sheet-handle { display: none; }
+@media (max-width: 767.98px) {
+    .ob-sheet-handle { background: var(--color-base-300); border-radius: 9999px; display: block; height: 0.25rem; margin: -0.5rem auto 0.75rem; width: 2.5rem; }
+}

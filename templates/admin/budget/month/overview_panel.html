@@ -1,0 +1,86 @@
+{% comment %}
+Панель одного місяця. Плитка з data-edit відкриває вікно сум (на телефоні шторку),
+список з data-url приймає записи. Після збереження сервер повертає цю панель заново.
+{% endcomment %}
+<div id="ob-panel" class="ob-panel" data-month="{{ panel.month.pk }}"{% if panel.editable %} data-field-url="{% url 'admin:budget_month_overview_field' panel.month.pk %}"{% endif %}>
+    <section class="ob-summary" aria-label="Підсумок місяця">
+        <button type="button" class="ob-metric ob-metric-main"{% if panel.salary.edit %} data-edit="{{ panel.salary.edit }}"{% else %} disabled{% endif %}>
+            <span class="ob-metric-label">Salary</span>
+            <span class="ob-metric-value ob-num">{{ panel.salary.short|default:"0" }}</span>
+            {% if panel.salary.cell.formula %}<span class="ob-metric-hint">{{ panel.salary.cell.formula }}</span>{% endif %}
+        </button>
+        <button type="button" class="ob-metric"{% if panel.total_expenses.edit %} data-edit="{{ panel.total_expenses.edit }}"{% else %} disabled{% endif %}>
+            <span class="ob-metric-label">Витрати</span>
+            <span class="ob-metric-value ob-num">{{ panel.total_expenses.short|default:"0" }}</span>
+            {% if panel.total_expenses.hint %}<span class="ob-metric-hint">{{ panel.total_expenses.hint }}</span>{% endif %}
+        </button>
+        <div class="ob-metric">
+            <span class="ob-metric-label">Нерозподілено</span>
+            <span class="ob-metric-value ob-num">{{ panel.unallocated }}</span>
+        </div>
+        <div class="ob-metric">
+            <span class="ob-metric-label">Накопичено</span>
+            <span class="ob-metric-value ob-num">{{ panel.savings_total|default:"—" }}</span>
+        </div>
+    </section>
+
+    {% for warning in panel.warnings %}
+        <p class="ob-warning"><span class="material-symbols-outlined" aria-hidden="true">warning</span>{{ warning }}</p>
+    {% endfor %}
+
+    <div class="ob-columns">
+        <section class="ob-section ob-categories-section">
+            <div class="ob-section-head"><h2 class="ob-h">Категорії</h2><span class="ob-muted">Як Є / Межа</span></div>
+            <div class="ob-categories">
+                {% for card in panel.categories %}
+                    <button type="button" class="ob-card{% if card.mark %} ob-mark-{{ card.mark }}{% endif %}{% if card.is_empty %} is-empty{% endif %}"{% if card.edit %} data-edit="{{ card.edit }}"{% else %} disabled{% endif %}>
+                        <span class="ob-card-top">
+                            <span class="ob-card-name">{{ card.name }}</span>
+                            <span class="ob-card-amount ob-num">{{ card.actual_short|default:"—" }} <span class="ob-muted" title="{{ card.limit_label }}{% if card.limit.title %}: {{ card.limit.title }}{% endif %}">/ {{ card.limit_short|default:"—" }}</span></span>
+                        </span>
+                        <span class="ob-bar">{% if card.progress is not None %}<span style="width: {{ card.progress }}%"></span>{% endif %}</span>
+                        {% if card.delta %}<span class="ob-card-delta">{{ card.delta }}</span>{% endif %}
+                        {% if card.actual.formula %}<span class="ob-formula">{{ card.actual.formula }}</span>{% endif %}
+                        {% if card.description and card.description.display %}<span class="ob-card-description">{{ card.description.display }}</span>{% endif %}
+                    </button>
+                {% endfor %}
+            </div>
+        </section>
+
+        <div class="ob-side">
+            {% if panel.expense_lines %}
+                <section class="ob-section">
+                    <div class="ob-section-head"><h2 class="ob-h">Платежі</h2></div>
+                    <ul class="ob-list">
+                        {% for line in panel.expense_lines %}
+                            <li>
+                                <button type="button" class="ob-row"{% if line.edit %} data-edit="{{ line.edit }}"{% else %} disabled{% endif %}{% if line.hint %} title="{{ line.hint }}"{% endif %}>
+                                    <span class="ob-row-main">
+                                        <span>{{ line.label }}</span>
+                                        {% if line.cell.formula %}<span class="ob-formula">{{ line.cell.formula }}</span>{% endif %}
+                                    </span>
+                                    <span class="ob-num">{{ line.short|default:"—" }}</span>
+                                </button>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
+
+            {% for cell in panel.entry_lists %}
+                {% include "admin/budget/month/overview_panel_entries.html" %}
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if panel.editable %}
+        <details class="ob-fab">
+            <summary aria-label="Додати запис"><span class="material-symbols-outlined" aria-hidden="true">add</span></summary>
+            <div class="ob-fab-menu">
+                {% for cell in panel.entry_lists %}
+                    <button type="button" data-entry-action="add" data-entry-target="ob-entries-{{ cell.field }}">{{ cell.section_title }}</button>
+                {% endfor %}
+            </div>
+        </details>
+    {% endif %}
+</div>
