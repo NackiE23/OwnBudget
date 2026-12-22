@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "budget",
     "expenses",
+    "connector",
 ]
 
 MIDDLEWARE = [
@@ -129,7 +130,7 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
     "COERCE_DECIMAL_TO_STRING": True,
     # Синхронізація OwnExpenses: телефон шле кілька відправок поспіль, але не сотні.
-    "DEFAULT_THROTTLE_RATES": {"expenses-sync": "240/hour"},
+    "DEFAULT_THROTTLE_RATES": {"expenses-sync": "240/hour", "mcp": "600/hour"},
 }
 
 def _months_active(request) -> bool:
@@ -228,6 +229,11 @@ UNFOLD = {
                         "title": "Користувачі",
                         "icon": "person",
                         "link": reverse_lazy("admin:auth_user_changelist"),
+                    },
+                    {
+                        "title": "Токени Claude",
+                        "icon": "smart_toy",
+                        "link": reverse_lazy("admin:connector_accesstoken_changelist"),
                     },
                 ],
             },
