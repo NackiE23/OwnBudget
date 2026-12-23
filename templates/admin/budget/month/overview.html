@@ -75,7 +75,6 @@
             <dialog id="field-dialog" class="overview-dialog bg-white border border-base-200 text-font-default-light dark:bg-base-900 dark:border-base-700 dark:text-font-default-dark" data-input-classes="{{ input_classes }}">
                 <form novalidate>
                     {% csrf_token %}
-                    <div class="ob-sheet-handle" aria-hidden="true"></div>
                     <h2 class="font-semibold mb-4 text-base text-font-important-light dark:text-font-important-dark" data-field-title></h2>
                     <div data-field-list></div>
                     <div class="overview-errors" role="alert" data-field-errors></div>

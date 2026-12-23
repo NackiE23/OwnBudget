@@ -2,6 +2,23 @@
 // полях, підказка сум з OwnExpenses, вікно записів доходів, Savings і Notes.
 // Події делеговано на document, бо панель місяця перемальовується після збережень.
 (function () {
+    // Клавіатура телефона зменшує лише видиму частину екрана, а не сторінку.
+    // Передаємо її межі в CSS, щоб вікна лишались по центру над клавіатурою.
+    (function () {
+        const view = window.visualViewport;
+        if (!view) return;
+        const style = document.documentElement.style;
+        function sync() {
+            // Під час наближення пальцями вікна не рухаємо.
+            if (view.scale > 1.01) return;
+            style.setProperty("--overview-view-top", view.offsetTop + "px");
+            style.setProperty("--overview-view-height", view.height + "px");
+        }
+        view.addEventListener("resize", sync);
+        view.addEventListener("scroll", sync);
+        sync();
+    })();
+
     // Той самий набір, що й на сервері: числа, + - * /, дужки. Без eval.
     function evaluate(text) {
         const source = text.trim().replace(/^=/, "").replace(/[\s ]/g, "").replace(/,/g, ".");
@@ -312,7 +329,7 @@
         });
     })();
 
-    // --- вікно сум панелі (на телефоні шторка знизу) ----------------
+    // --- вікно сум панелі -------------------------------------------
     // Поля вікна описує JSON у data-edit плитки: ім'я поля форми, підпис,
     // значення. Збереження відправляє лише ці поля, решта місяця не змінюється.
     (function () {
@@ -380,7 +397,7 @@
             if (tile && tile.dataset.edit) open(tile);
         });
         fieldDialog.querySelector("[data-field-cancel]").addEventListener("click", () => fieldDialog.close());
-        // Клік по затемненню поза вікном закриває його, як шторку в застосунках.
+        // Клік по затемненню поза вікном закриває його.
         fieldDialog.addEventListener("click", (event) => { if (event.target === fieldDialog) fieldDialog.close(); });
 
         fieldForm.addEventListener("submit", async (event) => {

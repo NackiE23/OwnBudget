@@ -1,5 +1,5 @@
 {% comment %}
-Панель одного місяця. Плитка з data-edit відкриває вікно сум (на телефоні шторку),
+Панель одного місяця. Плитка з data-edit відкриває вікно сум,
 список з data-url приймає записи. Після збереження сервер повертає цю панель заново.
 {% endcomment %}
 <div id="ob-panel" class="ob-panel" data-month="{{ panel.month.pk }}"{% if panel.editable %} data-field-url="{% url 'admin:budget_month_overview_field' panel.month.pk %}"{% endif %}>
