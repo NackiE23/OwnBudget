@@ -91,7 +91,7 @@ OwnBudget встановлюється як окремий застосунок 
 - iPhone, Safari: «Поділитися» → «На початковий екран».
 - Маніфест і service worker віддаються з-під шляху адмінки (`/<DJANGO_ADMIN_URL>manifest.webmanifest`, `/<DJANGO_ADMIN_URL>sw.js`), бо область застосунку не може бути ширшою за їхній каталог. Код у `config/pwa.py`, теги в `templates/admin/base_site.html`.
 - Застосунок відкривається на огляді. Дані не кешуються: без мережі показується повідомлення «Немає з'єднання».
-- Іконки й фавікон лежать у `static/`. На хостингу після змін: `uv run python manage.py collectstatic`.
+- Іконки, фавікон, CSS і JS огляду лежать у `static/`. На хостингу після змін: `uv run python manage.py collectstatic`, потім перезапустити сайт. Адреси CSS і JS огляду мають версію файлу (`versioned_static`), тож телефон не тримає старих копій.
 - Браузер пропонує встановлення лише на HTTPS (або `localhost`).
 
 ### Імпорт з Excel

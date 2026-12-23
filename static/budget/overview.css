@@ -44,11 +44,11 @@
    Скидання стилів Unfold обнуляє відступи, тож margin задаємо явно. */
 .overview-dialog {
     border-radius: 0.5rem;
-    bottom: calc(100% - var(--overview-view-top, 0px) - var(--overview-view-height, 100%));
+    bottom: max(0px, 100% - var(--overview-view-top, 0px) - var(--overview-view-height, 100%));
     height: fit-content;
     left: 0;
     margin: auto;
-    max-height: calc(var(--overview-view-height, 100%) - 2rem);
+    max-height: calc(min(100%, var(--overview-view-height, 100%)) - 2rem);
     max-width: calc(100vw - 2rem);
     overflow-y: auto;
     overscroll-behavior: contain;

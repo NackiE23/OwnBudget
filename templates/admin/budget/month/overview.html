@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
+{% load versioned_static %}
 
 {% comment %}
 Огляд як у банківському застосунку: один місяць. На ПК зліва місяці року, справа
@@ -11,7 +11,7 @@
 
 {% block extrastyle %}
     {{ block.super }}
-    <link rel="stylesheet" href="{% static 'budget/overview.css' %}">
+    <link rel="stylesheet" href="{% versioned_static 'budget/overview.css' %}">
 {% endblock %}
 
 {% block content %}
@@ -88,5 +88,5 @@
         {% include "admin/budget/month/overview_dialogs.html" %}
     </div>
 
-    <script src="{% static 'budget/overview.js' %}" defer></script>
+    <script src="{% versioned_static 'budget/overview.js' %}" defer></script>
 {% endblock %}

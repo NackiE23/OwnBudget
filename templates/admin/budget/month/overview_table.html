@@ -1,11 +1,11 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
+{% load versioned_static %}
 
 {% block breadcrumbs %}{% endblock %}
 
 {% block extrastyle %}
     {{ block.super }}
-    <link rel="stylesheet" href="{% static 'budget/overview.css' %}">
+    <link rel="stylesheet" href="{% versioned_static 'budget/overview.css' %}">
     <style>
         /* Таблиця ширша за екран: скрол усередині блоку, Month і заголовки закріплені. */
         .overview-scroll { overflow: auto; max-height: calc(100vh - 13rem); }
@@ -133,7 +133,7 @@
 
         {% include "admin/budget/month/overview_dialogs.html" %}
 
-        <script src="{% static 'budget/overview.js' %}" defer></script>
+        <script src="{% versioned_static 'budget/overview.js' %}" defer></script>
     {% else %}
         <p>Місяців ще немає.</p>
     {% endif %}
