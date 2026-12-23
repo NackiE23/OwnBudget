@@ -56,6 +56,7 @@
     position: fixed;
     right: 0;
     top: var(--overview-view-top, 0px);
+    translate: none; /* Новіший Unfold (0.110) зсуває кожен dialog на -50%. */
     width: 28rem;
 }
 .overview-dialog::backdrop { background-color: rgba(0, 0, 0, 0.45); }
