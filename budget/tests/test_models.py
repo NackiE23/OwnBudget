@@ -57,6 +57,67 @@ class DistributionTests(TestCase):
         self.assertEqual(str(month), "09.25")
 
 
+class SalaryThresholdTests(TestCase):
+    def limits(self, salary: str, threshold: str | None) -> tuple[Month, dict[str, Decimal]]:
+        month = make_month(SEP, salary=salary)
+        month.salary_threshold = D(threshold) if threshold else None
+        month.save()
+        month.recalculate()
+        return month, {a.category.name: a.limit_amount for a in month.allocations.select_related("category")}
+
+    def test_salary_over_threshold_goes_to_savings(self):
+        month, limits = self.limits("120253", "97000")
+        # 30% від 97 000 + 23 253 понад поріг; решта лише від 97 000.
+        self.assertEqual(limits["Загальні Накопичення"], D("52353.00"))
+        self.assertEqual(limits["Їжа"], D("19400.00"))
+        self.assertEqual(limits["Хата"], D("24250.00"))
+        self.assertEqual(month.unallocated, D("0.00"))
+        self.assertEqual(month.percent_warning, "")
+
+    def test_salary_up_to_threshold_changes_nothing(self):
+        for salary in ("40000", "97000"):
+            with self.subTest(salary=salary):
+                self.assertEqual(self.limits(salary, "97000")[1], self.limits_without(salary))
+                Month.objects.all().delete()
+
+    def limits_without(self, salary: str) -> dict[str, Decimal]:
+        Month.objects.all().delete()
+        return self.limits(salary, None)[1]
+
+    def test_new_month_takes_threshold_of_previous_and_keeps_its_own(self):
+        september = make_month(SEP)
+        self.assertIsNone(services.inherited_threshold(OCT))
+        september.salary_threshold = D("97000")
+        september.save()
+        october = services.create_next_month()
+        self.assertEqual(october.salary_threshold, D("97000"))
+        october.salary_threshold = D("80000")
+        october.save()
+        september.refresh_from_db()
+        self.assertEqual(september.salary_threshold, D("97000"))
+        self.assertEqual(services.create_next_month().salary_threshold, D("80000"))
+
+    def test_closed_month_keeps_limits_and_rejects_threshold_change(self):
+        month = make_month(SEP, salary="120253")
+        services.close_month(month)
+        month.salary_threshold = D("97000")
+        month.recalculate()
+        self.assertEqual(month.savings_pool_allocation().limit_amount, D("36075.90"))
+        with self.assertRaises(ValidationError) as caught:
+            month.full_clean()
+        self.assertIn("salary_threshold", caught.exception.message_dict)
+
+    def test_withdrawal_ignores_threshold(self):
+        make_month(SEP)
+        october = make_month(OCT, salary="120253")
+        withdrawal = add_withdrawal(october)
+        october.salary_threshold = D("97000")
+        october.save()
+        october.recalculate()
+        withdrawal.refresh_from_db()
+        self.assertEqual(withdrawal.limit_amount, D("3000.00"))
+
+
 class WithdrawalTests(TestCase):
     def test_withdrawal_is_percent_of_previous_savings_limit(self):
         make_month(SEP)

@@ -38,6 +38,15 @@ class ApiTests(APITestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["label"], "10.25")
 
+    def test_threshold_is_inherited_unless_sent(self):
+        self.client.post("/api/budget/months/", {"period": "2025-09-01", "salary_threshold": "97000"})
+        month = self.client.post("/api/budget/months/", {"period": "2025-10-01"}).json()
+        self.assertEqual(month["salary_threshold"], "97000.00")
+        month = self.client.post(
+            "/api/budget/months/", {"period": "2025-11-01", "salary_threshold": None}, format="json"
+        ).json()
+        self.assertIsNone(month["salary_threshold"])
+
     def test_allocation_update_recalculates(self):
         month = make_month(SEP)
         allocation = month.savings_pool_allocation()

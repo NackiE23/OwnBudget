@@ -22,6 +22,16 @@ def share(base: Decimal, percent: Decimal) -> Decimal:
     return money(base * percent / HUNDRED)
 
 
+def percent_base(salary: Decimal, threshold: Decimal | None) -> Decimal:
+    """Від чого рахуються відсотки категорій: Salary, але не більше за поріг, якщо він заданий."""
+    return salary if threshold is None else min(salary, threshold)
+
+
+def over_threshold(salary: Decimal, threshold: Decimal | None) -> Decimal:
+    """Частина Salary понад поріг: вона вся йде в накопичення. Без порога це 0."""
+    return Decimal("0") if threshold is None else max(salary - threshold, Decimal("0"))
+
+
 def unallocated(salary: Decimal, limits: Iterable[Decimal | None]) -> Decimal:
     """Нерозподілений залишок: Salary мінус сума лімітів (порожні ліміти не рахуються)."""
     return money(salary - sum((limit for limit in limits if limit is not None), Decimal("0")))

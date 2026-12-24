@@ -106,6 +106,7 @@ class MonthSerializer(serializers.ModelSerializer):
             "label",
             "salary",
             "salary_expression",
+            "salary_threshold",
             "total_expenses",
             "notes",
             "status",
@@ -128,7 +129,7 @@ class MonthSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if self.instance is not None and self.instance.is_closed:
-            frozen = {"period", "salary", "salary_expression", "total_expenses"} & attrs.keys()
+            frozen = {"period", "salary", "salary_expression", "salary_threshold", "total_expenses"} & attrs.keys()
             changed = [name for name in frozen if attrs[name] != getattr(self.instance, name)]
             if changed:
                 raise serializers.ValidationError(

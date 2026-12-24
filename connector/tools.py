@@ -178,6 +178,7 @@ def budget_months(arguments: dict) -> dict:
                 "month": month_key(month.period),
                 "closed": month.is_closed,
                 "salary": month.salary,
+                "salary_threshold": month.salary_threshold,
                 "additional_incomes": month.income_lines_total,
                 "total_expenses": month.total_expenses_effective,
                 "expense_lines": expense_lines,
@@ -354,7 +355,9 @@ TOOLS = {
             "budget_categories",
             "Категорії бюджету",
             "Категорії бюджету по місяцях: actual (факт), limit (межа, а для kind=savings_pool ціль), percent від "
-            "Salary, left (limit мінус actual), mark: green у межах плану, gold краще, red гірше. Для "
+            "Salary, left (limit мінус actual), mark: green у межах плану, gold краще, red гірше. Якщо в "
+            "місяця є salary_threshold (див. budget_months), percent рахується від Salary, але не більше за цей поріг, "
+            "а все понад нього додається до цілі savings_pool. Для "
             "kind=withdrawal (знято з накопичень) percent рахується від накопичень попереднього місяця.",
             {
                 **MONTH_PROPERTIES,

@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from budget import calculations, services
-from budget.models import LineType, SavingsDestination, SavingsEntry
+from budget.models import LineType, Month, SavingsDestination, SavingsEntry
 from budget.models import AllocationCategory
 from budget.overview import (
     Overview,
@@ -475,6 +475,61 @@ class MonthPanelTests(TestCase):
         self.assertFalse(panel.editable)
         self.assertEqual(panel.salary.edit, "")
         self.assertTrue(all(not card.edit for card in panel.categories))
+
+
+class ThresholdPanelTests(TestCase):
+    def panel(self, salary: str, threshold: str | None = "97000", close: bool = False):
+        Month.objects.all().delete()
+        month = make_month(OCT, salary=salary)
+        month.salary_threshold = D(threshold) if threshold else None
+        month.save()
+        month.recalculate()
+        if close:
+            services.close_month(month)
+        return month_panel(months_queryset().get(pk=month.pk), editable=True)
+
+    def formula(self, panel, name: str) -> str:
+        return next(card for card in panel.categories if card.name == name).limit.title.replace("\xa0", " ")
+
+    def test_over_threshold(self):
+        panel = self.panel("120253")
+        self.assertEqual(self.formula(panel, "Загальні Накопичення"), "30% від порога 97 000 + 23 253 понад поріг.")
+        self.assertEqual(self.formula(panel, "Їжа"), "20% від порога 97 000.")
+        self.assertEqual(panel.threshold.hint.replace("\xa0", " "), "понад поріг 23 253 → у накопичення")
+        self.assertEqual(panel.threshold.progress, 100)
+
+    def test_partial_salary(self):
+        panel = self.panel("38800")
+        for name in ("Загальні Накопичення", "Їжа"):
+            self.assertIn("% від Salary 38 800: поріг 97 000 ще не досягнуто.", self.formula(panel, name))
+        self.assertEqual(panel.threshold.hint.replace("\xa0", " "), "до порога 58 200, межі від Salary")
+        self.assertEqual(panel.threshold.progress, 40)
+
+    def test_without_threshold(self):
+        panel = self.panel("120253", None)
+        self.assertEqual(self.formula(panel, "Загальні Накопичення"), "30%: рахується автоматично.")
+        self.assertTrue(panel.threshold.edit)
+        self.assertIsNone(self.panel("120253", None, close=True).threshold)
+
+    def test_closed_month_shows_its_threshold(self):
+        panel = self.panel("120253", close=True)
+        self.assertEqual(panel.threshold.edit, "")
+        self.assertIn("понад поріг", self.formula(panel, "Загальні Накопичення"))
+
+    def test_save(self):
+        month = make_month(SEP, salary="120253")
+        changes = save_month(month, {"salary_threshold": "97000"})
+        self.assertEqual(len(changes), 1)
+        self.assertTrue(changes[0].startswith("Поріг Salary для обрахунку відсотків:"))
+        self.assertEqual(month.savings_pool_allocation().limit_amount, D("52353.00"))
+        for wrong in ("0", "-5"):
+            with self.assertRaises(OverviewError):
+                save_month(Month.objects.get(pk=month.pk), {"salary_threshold": wrong})
+        month = Month.objects.get(pk=month.pk)
+        self.assertEqual(month.salary_threshold, D("97000"))
+        save_month(month, {"salary_threshold": ""})
+        self.assertIsNone(month.salary_threshold)
+        self.assertEqual(month.savings_pool_allocation().limit_amount, D("36075.90"))
 
 
 class MonthPageTests(TestCase):

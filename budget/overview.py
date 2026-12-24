@@ -35,9 +35,12 @@ from budget.expressions import ExpressionError, parse_amount, plain_number
 from budget.parsing import PREFIX_SYMBOLS, SUFFIX_SYMBOLS
 
 SALARY = "salary"
+SALARY_THRESHOLD = "salary_threshold"
 TOTAL_EXPENSES = "total_expenses"
 SAVINGS = "savings"
 NOTES = "notes"
+THRESHOLD_LABEL = "Поріг Salary для обрахунку відсотків"
+THRESHOLD_SHORT_LABEL = "Поріг для відсотків"  # для вузької плитки
 
 
 def money_display(value: Decimal | None) -> str:
@@ -257,6 +260,15 @@ def salary_cell(month: Month) -> Cell:
     )
 
 
+def threshold_cell(month: Month) -> Cell:
+    return Cell(
+        display=money_display(month.salary_threshold),
+        field=SALARY_THRESHOLD,
+        value=amount_value(month.salary_threshold),
+        label=THRESHOLD_LABEL,
+    )
+
+
 def expense_line_cell(line_type: LineType, own: list[MonthLine]) -> Cell:
     total = sum((line.amount for line in own), Decimal("0")) if own else None
     cell = Cell(
@@ -288,11 +300,26 @@ def actual_cell(category: AllocationCategory, allocation: MonthAllocation | None
     )
 
 
+def limit_formula(allocation: MonthAllocation) -> str:
+    """Звідки взялася межа, задана відсотком, з урахуванням порога Salary місяця."""
+    percent = f"{plain_number(allocation.percent)}%"
+    month = allocation.month
+    threshold = month.salary_threshold
+    if threshold is None or allocation.category.kind == AllocationCategory.Kind.WITHDRAWAL:
+        return f"{percent}: рахується автоматично."
+    if month.salary < threshold:
+        return f"{percent} від Salary {money_short(month.salary)}: поріг {money_short(threshold)} ще не досягнуто."
+    text = f"{percent} від порога {money_short(threshold)}"
+    if allocation.category.kind == AllocationCategory.Kind.SAVINGS_POOL and month.over_threshold:
+        text += f" + {money_short(month.over_threshold)} понад поріг"
+    return f"{text}."
+
+
 def limit_cell(category: AllocationCategory, allocation: MonthAllocation | None) -> Cell:
     limit = allocation.limit_amount if allocation else None
     cell = Cell(display=money_display(limit), value=amount_value(limit), label=f"{category.name}: {limit_label(category)}")
     if allocation and allocation.percent is not None:
-        cell.title = f"{plain_number(allocation.percent)}%: рахується автоматично."
+        cell.title = limit_formula(allocation)
     else:
         cell.field = limit_field(category.pk)
     return cell
@@ -405,6 +432,7 @@ class Metric:
     short: str  # сума для показу, без зайвих копійок
     hint: str = ""
     edit: str = ""
+    progress: int | None = None  # смужка під сумою: скільки порога вже набрала Salary
 
 
 @dataclass
@@ -412,6 +440,7 @@ class MonthPanel:
     month: Month
     editable: bool
     salary: Metric
+    threshold: Metric | None  # None: закритий місяць без порога, показувати нічого
     total_expenses: Metric
     unallocated: str
     savings_total: str
@@ -447,6 +476,25 @@ def savings_total(month: Month) -> str:
         else:
             parts.append(f"{PREFIX_SYMBOLS.get(currency, '')}{amount}{SUFFIX_SYMBOLS.get(currency, '')}")
     return " · ".join(parts)
+
+
+def threshold_metric(month: Month) -> Metric:
+    metric = Metric(THRESHOLD_SHORT_LABEL, threshold_cell(month), money_short(month.salary_threshold))
+    threshold = month.salary_threshold
+    if threshold is None:
+        metric.hint = "не заданий: межі від усієї Salary"
+        return metric
+    metric.progress = category_progress(month.salary, threshold)
+    if month.over_threshold:
+        metric.hint = f"понад поріг {money_short(month.over_threshold)}"
+        pool = month.savings_pool_allocation()
+        if pool is not None and pool.percent is not None:
+            metric.hint += " → у накопичення"
+    elif month.salary == threshold:
+        metric.hint = "поріг досягнуто"
+    else:
+        metric.hint = f"до порога {money_short(threshold - month.salary)}, межі від Salary"
+    return metric
 
 
 def month_panel(month: Month, *, editable: bool, suggest: bool = False) -> MonthPanel:
@@ -508,6 +556,7 @@ def month_panel(month: Month, *, editable: bool, suggest: bool = False) -> Month
         month=month,
         editable=editable,
         salary=salary,
+        threshold=threshold_metric(month) if editable or month.salary_threshold is not None else None,
         total_expenses=total_expenses,
         unallocated=money_short(month.unallocated),
         savings_total=savings_total(month),
@@ -526,6 +575,19 @@ def month_panel(month: Month, *, editable: bool, suggest: bool = False) -> Month
 def add_edits(panel: MonthPanel, title: str) -> None:
     """Дані вікон редагування для всього, що можна змінити на сторінці місяця."""
     panel.salary.edit = edit_json(f"Salary · {title}", [edit_field(panel.salary.cell, "Salary")])
+    panel.threshold.edit = edit_json(
+        f"{THRESHOLD_SHORT_LABEL} · {title}",
+        [
+            edit_field(
+                panel.threshold.cell,
+                THRESHOLD_LABEL,
+                hint=(
+                    "Заробити можна й більше: поріг лише не дає межам категорій рости разом із Salary. Усе понад поріг додається до цілі "
+                    "накопичень. Порожнє поле вимикає поріг. Нові місяці беруть поріг попереднього."
+                ),
+            )
+        ],
+    )
     total = panel.total_expenses.cell
     panel.total_expenses.edit = edit_json(
         f"Total expenses · {title}",
@@ -711,6 +773,12 @@ def save_month(month: Month, data: Mapping[str, str]) -> list[str]:
         salary = salary if salary is not None else Decimal("0")
         record_change("Salary", (month.salary, month.salary_expression), (salary, expression))
         month.salary, month.salary_expression = salary, expression
+    if SALARY_THRESHOLD in data:
+        threshold, _ = amount(SALARY_THRESHOLD, THRESHOLD_LABEL)
+        if threshold is not None and threshold <= 0:
+            errors.append(f"{THRESHOLD_LABEL}: має бути більший за нуль. Щоб вимкнути поріг, лишіть поле порожнім.")
+        record_change(THRESHOLD_LABEL, (month.salary_threshold, ""), (threshold, ""))
+        month.salary_threshold = threshold
     if TOTAL_EXPENSES in data:
         total_expenses, _ = amount(TOTAL_EXPENSES, "Total expenses")
         record_change("Total expenses", (month.total_expenses, ""), (total_expenses, ""))

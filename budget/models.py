@@ -57,6 +57,17 @@ class Month(models.Model):
         blank=True,
         help_text="Вираз, яким Salary було набрано в Excel, якщо він був (наприклад =1200*41.5).",
     )
+    salary_threshold = models.DecimalField(
+        "поріг Salary для обрахунку відсотків",
+        **MONEY,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text=(
+            "Межі категорій рахуються від Salary, але не більше за поріг; усе понад нього йде в накопичення. "
+            "Новий місяць бере поріг попереднього. Порожньо: порога немає."
+        ),
+    )
     total_expenses = models.DecimalField(
         "Total expenses",
         **MONEY,
@@ -88,9 +99,14 @@ class Month(models.Model):
         if self.period:
             self.period = self.period.replace(day=1)
         if self.pk and self.is_closed:
-            stored = Month.objects.filter(pk=self.pk).values("salary", "status").first()
-            if stored and stored["status"] == self.Status.CLOSED and stored["salary"] != self.salary:
-                raise MonthClosedError({"salary": "Місяць закритий: спершу відкрийте його, щоб змінити Salary."})
+            stored = Month.objects.filter(pk=self.pk).values("salary", "salary_threshold", "status").first()
+            if stored and stored["status"] == self.Status.CLOSED:
+                if stored["salary"] != self.salary:
+                    raise MonthClosedError({"salary": "Місяць закритий: спершу відкрийте його, щоб змінити Salary."})
+                if stored["salary_threshold"] != self.salary_threshold:
+                    raise MonthClosedError(
+                        {"salary_threshold": "Місяць закритий: спершу відкрийте його, щоб змінити поріг."}
+                    )
 
     @property
     def is_closed(self) -> bool:
@@ -146,6 +162,16 @@ class Month(models.Model):
         return previous.savings_pool_value() if previous else None
 
     @property
+    def percent_base(self) -> Decimal:
+        """Сума, від якої рахуються відсотки категорій: Salary або поріг, якщо Salary більша."""
+        return calculations.percent_base(self.salary, self.salary_threshold)
+
+    @property
+    def over_threshold(self) -> Decimal:
+        """Частина Salary понад поріг: додається до цілі «Загальні Накопичення»."""
+        return calculations.over_threshold(self.salary, self.salary_threshold)
+
+    @property
     def allocated_total(self) -> Decimal:
         return calculations.money(
             sum((a.limit_amount for a in self.distribution_allocations() if a.limit_amount is not None), Decimal("0"))
@@ -195,7 +221,9 @@ class Month(models.Model):
                     continue
                 new_limit = calculations.share(base, allocation.percent)
             else:
-                new_limit = calculations.share(self.salary, allocation.percent)
+                new_limit = calculations.share(self.percent_base, allocation.percent)
+                if allocation.category.kind == AllocationCategory.Kind.SAVINGS_POOL:
+                    new_limit = calculations.money(new_limit + self.over_threshold)
             if new_limit != allocation.limit_amount:
                 allocation.limit_amount = new_limit
                 allocation.save(update_fields=["limit_amount"])

@@ -9,6 +9,14 @@
             <span class="ob-metric-value ob-num">{{ panel.salary.short|default:"0" }}</span>
             {% if panel.salary.cell.formula %}<span class="ob-metric-hint">{{ panel.salary.cell.formula }}</span>{% endif %}
         </button>
+        {% if panel.threshold %}
+            <button type="button" class="ob-metric ob-metric-threshold"{% if panel.threshold.edit %} data-edit="{{ panel.threshold.edit }}"{% else %} disabled{% endif %}>
+                <span class="ob-metric-label">{{ panel.threshold.label }}</span>
+                <span class="ob-metric-value ob-num">{{ panel.threshold.short|default:"—" }}</span>
+                {% if panel.threshold.progress is not None %}<span class="ob-bar"><span style="width: {{ panel.threshold.progress }}%"></span></span>{% endif %}
+                <span class="ob-metric-hint">{{ panel.threshold.hint }}</span>
+            </button>
+        {% endif %}
         <button type="button" class="ob-metric"{% if panel.total_expenses.edit %} data-edit="{{ panel.total_expenses.edit }}"{% else %} disabled{% endif %}>
             <span class="ob-metric-label">Витрати</span>
             <span class="ob-metric-value ob-num">{{ panel.total_expenses.short|default:"0" }}</span>

@@ -1,6 +1,7 @@
 """Операції над місяцями, спільні для адмінки, API й команд."""
 
 import datetime
+from decimal import Decimal
 
 from django.db import transaction
 
@@ -22,11 +23,17 @@ def next_period() -> datetime.date:
     return add_month(latest) if latest else first_day(datetime.date.today())
 
 
+def inherited_threshold(period: datetime.date) -> Decimal | None:
+    """Поріг Salary для нового місяця: такий, як у найближчому попередньому."""
+    previous = Month.objects.filter(period__lt=first_day(period)).order_by("-period")
+    return previous.values_list("salary_threshold", flat=True).first()
+
+
 @transaction.atomic
 def add_blank_rows(month: Month) -> None:
     """
     Додає в порожній місяць по рядку на кожну активну категорію й тип рядка,
-    щоб дані було куди вносити протягом місяця. Нічого не копіюється з інших
+    щоб дані було куди вносити протягом місяця. Рядки не копіюються з інших
     місяців: суми порожні, відсоток лише той, що заданий у довіднику категорії.
     """
     if not month.allocations.exists():
@@ -42,8 +49,8 @@ def add_blank_rows(month: Month) -> None:
 
 @transaction.atomic
 def create_month(period: datetime.date, salary=None) -> Month:
-    """Створює порожній місяць; Salary вноситься вручну."""
-    month = Month(period=first_day(period))
+    """Створює порожній місяць; Salary вноситься вручну, поріг переходить із попереднього."""
+    month = Month(period=first_day(period), salary_threshold=inherited_threshold(period))
     if salary is not None:
         month.salary = salary
     month.save()

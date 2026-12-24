@@ -52,7 +52,10 @@ class MonthViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        month = serializer.save()
+        inherited = {}
+        if "salary_threshold" not in serializer.validated_data:
+            inherited["salary_threshold"] = services.inherited_threshold(serializer.validated_data["period"])
+        month = serializer.save(**inherited)
         services.add_blank_rows(month)
         services.recalculate_with_following(month)
         response = self._fresh(month)

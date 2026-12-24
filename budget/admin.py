@@ -199,7 +199,7 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
         "income_lines_display",
     ]
     fieldsets = [
-        ("Місяць", {"fields": ["period", "salary", "salary_expression", "total_expenses", "mark", "notes"]}),
+        ("Місяць", {"fields": ["period", "salary", "salary_expression", "salary_threshold", "total_expenses", "mark", "notes"]}),
         ("Підсумки", {"fields": summary_fields}),
     ]
     warn_unsaved_form = True
@@ -217,7 +217,7 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
     def get_readonly_fields(self, request, obj=None):
         readonly = list(self.summary_fields)
         if obj is not None and obj.is_closed:
-            readonly += ["period", "salary", "salary_expression", "total_expenses"]
+            readonly += ["period", "salary", "salary_expression", "salary_threshold", "total_expenses"]
         return readonly
 
     def get_fieldsets(self, request, obj=None):
@@ -234,6 +234,7 @@ class MonthAdmin(WholeNumberStepMixin, ModelAdmin):
     def get_changeform_initial_data(self, request):
         initial = super().get_changeform_initial_data(request)
         initial.setdefault("period", services.next_period())
+        initial.setdefault("salary_threshold", services.inherited_threshold(services.next_period()))
         return initial
 
     def save_related(self, request, form, formsets, change):
